@@ -206,6 +206,55 @@ class SSHConnectionPool:
 
 
 # ──────────────────────────────────────────────────────────────────────────────
+# Disjuntor do canal SSH: equipamento que não abre canal (direct-tcpip) pelo
+# proxy faz cada requisição esperar 10 s. Um painel SPA que dispara dezenas de
+# chamadas em paralelo (e repete) empilhava ~90 threads no Daphne contra um
+# equipamento mudo (01/12/2026). Depois de DISJUNTOR_FALHAS falhas de canal em
+# DISJUNTOR_JANELA s, o destino fica DISJUNTOR_ABERTO s respondendo na hora
+# "sem resposta", sem tocar no proxy. Um canal aberto com sucesso rearma.
+# ──────────────────────────────────────────────────────────────────────────────
+
+class DisjuntorCanal:
+    FALHAS = 3
+    JANELA = 30.0
+    ABERTO = 20.0
+
+    _lock = threading.Lock()
+    _estado = {}   # chave -> {'falhas': [ts...], 'ate': ts}
+
+    @classmethod
+    def aberto(cls, chave, agora=None) -> bool:
+        import time
+        agora = time.monotonic() if agora is None else agora
+        with cls._lock:
+            st = cls._estado.get(chave)
+            return bool(st and st.get('ate', 0) > agora)
+
+    @classmethod
+    def falhou(cls, chave, agora=None):
+        import time
+        agora = time.monotonic() if agora is None else agora
+        with cls._lock:
+            st = cls._estado.setdefault(chave, {'falhas': [], 'ate': 0})
+            st['falhas'] = [t for t in st['falhas'] if agora - t < cls.JANELA] + [agora]
+            if len(st['falhas']) >= cls.FALHAS and st['ate'] <= agora:
+                st['ate'] = agora + cls.ABERTO
+                st['falhas'] = []
+                logger.warning("[TUNNEL] Disjuntor aberto por %.0fs para %s "
+                               "(canal SSH não abre)", cls.ABERTO, chave)
+
+    @classmethod
+    def ok(cls, chave):
+        with cls._lock:
+            cls._estado.pop(chave, None)
+
+    @classmethod
+    def limpar(cls):
+        with cls._lock:
+            cls._estado.clear()
+
+
+# ──────────────────────────────────────────────────────────────────────────────
 # 2. Servidor local de port-forward via Paramiko
 # ──────────────────────────────────────────────────────────────────────────────
 
@@ -218,8 +267,10 @@ class LocalTunnelServer:
     Isso permite reutilizar o servidor mesmo após reconexão SSH.
     """
 
-    def __init__(self, transport_getter, target_host: str, target_port: int):
+    def __init__(self, transport_getter, target_host: str, target_port: int,
+                 chave_disjuntor=None):
         self.transport_getter = transport_getter
+        self.chave_disjuntor  = chave_disjuntor
         self.target_host      = target_host
         self.target_port      = target_port
         self._stop            = threading.Event()
@@ -268,8 +319,12 @@ class LocalTunnelServer:
         except Exception as e:
             logger.error("[TUNNEL] Falha direct-tcpip → %s:%s: %s",
                          self.target_host, self.target_port, e)
+            if self.chave_disjuntor is not None:
+                DisjuntorCanal.falhou(self.chave_disjuntor)
             client_sock.close()
             return
+        if self.chave_disjuntor is not None:
+            DisjuntorCanal.ok(self.chave_disjuntor)
         self._bridge(client_sock, channel)
 
     @staticmethod
@@ -340,6 +395,7 @@ class TunnelPortCache:
             srv = LocalTunnelServer(
                 lambda: pool.get_transport(proxy),
                 target_host, target_port,
+                chave_disjuntor=key,
             )
             srv.__enter__()
             cls._cache[key] = srv
@@ -875,6 +931,12 @@ code{{background:#21262d;padding:2px 6px;border-radius:4px;font-size:.85rem;colo
             clean_v = self._sanitize_header(k, v)
             if clean_v is not None:
                 req_headers[k] = clean_v
+
+        chave_disj = (self.proxy_server.id, target_host, target_port)
+        if DisjuntorCanal.aberto(chave_disj):
+            logger.info("[TUNNEL] %s %s recusado na hora: disjuntor aberto "
+                        "(equipamento não abre canal pelo proxy)", method, url)
+            return None
 
         try:
             # Reutiliza o LocalTunnelServer em cache para este (proxy, host, porta)

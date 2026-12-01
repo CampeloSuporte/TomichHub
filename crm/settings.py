@@ -113,7 +113,10 @@ DATABASES = {
     'default': {
         'ENGINE': 'django.db.backends.postgresql',
         'NAME': 'crm_db',
-        'USER': 'crm_user',
+        # O Daphne entra como crm_daphne (CONNECTION LIMIT 40, age como
+        # crm_user) para um vazamento dele não esgotar as 100 conexões do
+        # Postgres e derrubar o CRM inteiro — ver deploy/postgres_papel_daphne.sh.
+        'USER': os.environ.get('CRM_DB_USER', 'crm_user'),
         'PASSWORD': '63675@ht',
         'HOST': 'localhost',
         'PORT': '5432',

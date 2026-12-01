@@ -14,6 +14,14 @@ Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.0.0/).
   disparou ~90 chamadas em paralelo contra um equipamento mudo e ocupou 92 das 100 conexões pelo
   Daphne. Agora `_proxy_web_executar` solta a conexão antes da requisição de rede
   (`_soltar_conexao_banco`). Ver `docs/proxy_web_acessos.md`.
+- **Disjuntor no proxy web para equipamento que não abre canal.** Depois de 3 falhas de
+  `direct-tcpip` em 30 s para o mesmo proxy/host/porta, o destino responde "Sem resposta" na hora
+  por 20 s, em vez de cada chamada esperar 10 s (`DisjuntorCanal`).
+
+### Adicionado
+
+- `deploy/postgres_papel_daphne.sh`: login `crm_daphne` com teto de 40 conexões para o Daphne
+  (variável `CRM_DB_USER` no `settings.py`; sem ela continua `crm_user`).
 
 ## [Não publicado] — 2026-11-28 (Agent NOC: grafo de conhecimento)
 
