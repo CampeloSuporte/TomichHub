@@ -333,3 +333,36 @@ class VersaoAssetsAcompanhaRewriteJsTest(SimpleTestCase):
         self.assertEqual(
             (ProxyEngine.VERSAO_ASSETS, atual), (self.VERSAO, self.HASH),
             'A reescrita de JS mudou: suba VERSAO_ASSETS e atualize VERSAO/HASH deste teste.')
+
+
+class ProxyWebSoltaConexaoBancoTest(ProxyWebCacheJsTest):
+    """Painel SPA disparou ~90 chamadas paralelas pelo proxy web contra um
+    equipamento mudo; cada thread do Daphne segurava a conexão do banco
+    durante a espera de rede e as 100 conexões do Postgres acabaram — CRM
+    inteiro em 500 (01/12/2026). A conexão tem que ser solta antes da rede."""
+
+    def test_conexao_e_solta_antes_da_requisicao_ao_equipamento(self):
+        ordem = []
+        with mock.patch('clientes.views._soltar_conexao_banco',
+                        side_effect=lambda: ordem.append('soltou')), \
+                mock.patch('clientes.views.ProxyEngine.do_request',
+                           side_effect=lambda **kw: ordem.append('rede') or self._resp('text/plain', b'ok')):
+            self.client.get(self.url + 'api/traffic/1')
+        self.assertEqual(ordem, ['soltou', 'rede'])
+
+
+class SoltarConexaoBancoTest(SimpleTestCase):
+
+    def test_fecha_fora_de_transacao(self):
+        from clientes import views
+        conn = mock.Mock(in_atomic_block=False)
+        with mock.patch('django.db.connection', conn):
+            views._soltar_conexao_banco()
+        conn.close.assert_called_once_with()
+
+    def test_nao_fecha_dentro_de_transacao(self):
+        from clientes import views
+        conn = mock.Mock(in_atomic_block=True)
+        with mock.patch('django.db.connection', conn):
+            views._soltar_conexao_banco()
+        conn.close.assert_not_called()
