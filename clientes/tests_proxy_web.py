@@ -366,3 +366,58 @@ class SoltarConexaoBancoTest(SimpleTestCase):
         with mock.patch('django.db.connection', conn):
             views._soltar_conexao_banco()
         conn.close.assert_not_called()
+
+
+class DisjuntorCanalTest(SimpleTestCase):
+    """Equipamento que não abre canal pelo proxy: depois de 3 falhas o destino
+    responde na hora, sem esperar os 10 s de cada tentativa (01/12/2026)."""
+
+    def setUp(self):
+        from clientes.proxy_engine import DisjuntorCanal
+        self.D = DisjuntorCanal
+        self.D.limpar()
+        self.addCleanup(self.D.limpar)
+        self.k = (7, '10.0.100.200', 80)
+
+    def test_abre_na_terceira_falha_dentro_da_janela(self):
+        self.D.falhou(self.k, agora=100)
+        self.D.falhou(self.k, agora=101)
+        self.assertFalse(self.D.aberto(self.k, agora=101))
+        self.D.falhou(self.k, agora=102)
+        self.assertTrue(self.D.aberto(self.k, agora=102))
+        self.assertFalse(self.D.aberto((7, '10.0.100.201', 80), agora=102))
+
+    def test_falhas_espalhadas_nao_abrem(self):
+        for t in (100, 140, 180):
+            self.D.falhou(self.k, agora=t)
+        self.assertFalse(self.D.aberto(self.k, agora=180))
+
+    def test_fecha_sozinho_depois_do_tempo(self):
+        for t in (100, 101, 102):
+            self.D.falhou(self.k, agora=t)
+        self.assertTrue(self.D.aberto(self.k, agora=121))
+        self.assertFalse(self.D.aberto(self.k, agora=123))
+
+    def test_canal_aberto_rearma(self):
+        for t in (100, 101, 102):
+            self.D.falhou(self.k, agora=t)
+        self.D.ok(self.k)
+        self.assertFalse(self.D.aberto(self.k, agora=103))
+
+    def test_via_tunnel_com_disjuntor_aberto_nao_toca_no_proxy(self):
+        for t in (1, 2, 3):
+            self.D.falhou(self.k)
+        engine = ProxyEngine(SimpleNamespace(id=7, host='p', porta=22, nome='p'))
+        with mock.patch('clientes.proxy_engine.TunnelPortCache.get_port') as get_port:
+            r = engine.do_request('GET', 'http://10.0.100.200:80/api/x')
+        self.assertIsNone(r)
+        get_port.assert_not_called()
+
+    def test_falha_de_canal_no_tunel_local_conta_no_disjuntor(self):
+        from clientes.proxy_engine import LocalTunnelServer
+        transporte = mock.Mock()
+        transporte.open_channel.side_effect = Exception('Timeout opening channel.')
+        srv = LocalTunnelServer(lambda: transporte, '10.0.100.200', 80, chave_disjuntor=self.k)
+        for _ in range(3):
+            srv._handle(mock.Mock())
+        self.assertTrue(self.D.aberto(self.k))

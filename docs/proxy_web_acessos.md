@@ -621,6 +621,19 @@ sudo -u postgres psql -Atc "select application_name, state, count(*) from pg_sta
 
 Remédio imediato se acontecer de novo: `systemctl restart daphne` solta as conexões.
 
+**Disjuntor do canal (`DisjuntorCanal` em `proxy_engine.py`):** cada falha ao abrir o canal SSH
+(`direct-tcpip`) até o equipamento custa 10 s. Depois de 3 falhas em 30 s para o mesmo
+(proxy, host, porta), esse destino fica 20 s respondendo na hora "Sem resposta" (502), sem tocar no
+proxy: o painel SPA que repete dezenas de chamadas não empilha mais threads. Um canal aberto com
+sucesso rearma; passados os 20 s, a próxima requisição tenta de novo. Log:
+`[TUNNEL] Disjuntor aberto por 20s para (proxy_id, host, porta)`.
+
+**Teto de conexões do Daphne (opcional):** `deploy/postgres_papel_daphne.sh` cria o login
+`crm_daphne` (CONNECTION LIMIT 40, membro de `crm_user` e já abrindo a sessão como `crm_user`) e liga
+`CRM_DB_USER=crm_daphne` no `daphne.service`. Com isso, um vazamento no Daphne fica limitado a 40 das
+100 conexões, e Gunicorn/Celery continuam no ar. Sem o script, `CRM_DB_USER` não existe e tudo segue
+entrando como `crm_user`.
+
 ---
 
 ## Como Testar Manualmente
