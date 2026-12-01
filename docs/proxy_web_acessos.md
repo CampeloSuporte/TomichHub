@@ -598,6 +598,31 @@ era digitada e ela voltava a aparecer sem logar.
 
 ---
 
+### Conexões do Postgres esgotadas por painel SPA (01/12/2026)
+
+**Sintoma:** o CRM inteiro passou a dar "ERRO 500 — Erro interno do sistema" em toda página.
+Log do Gunicorn: `FATAL: remaining connection slots are reserved for roles with the SUPERUSER
+attribute`. Em `pg_stat_activity`, 92 das 100 conexões eram do Daphne, `idle`, todas paradas na
+consulta de `ProxyServer` do cliente.
+
+**Causa:** no Daphne cada requisição HTTP roda numa thread própria. `proxy_web_acesso` consulta o
+banco (acesso, proxy) e depois fica bloqueada na rede esperando o equipamento — e a conexão do
+banco continuava presa à thread durante toda a espera. O painel do acesso 1455 (SPA que dispara
+dezenas de `api/traffic/...`, `api/problems` etc. em paralelo) bateu num equipamento que não
+respondia (`Timeout opening channel`): ~90 threads esperando = ~90 conexões presas.
+
+**Correção:** `_proxy_web_executar` chama `_soltar_conexao_banco()` logo antes de
+`engine.do_request` (vale para o card dos Acessos e o "Acessar roteador" das Ferramentas). Se algo
+depois precisar do banco, o Django reabre sozinho; dentro de transação não fecha. Para conferir:
+
+```bash
+sudo -u postgres psql -Atc "select application_name, state, count(*) from pg_stat_activity where usename='crm_user' group by 1,2"
+```
+
+Remédio imediato se acontecer de novo: `systemctl restart daphne` solta as conexões.
+
+---
+
 ## Como Testar Manualmente
 
 ```bash
@@ -612,5 +637,5 @@ puro no log do Daphne). Se precisar depurar um host específico de novo, prefira
 
 ---
 
-**Última atualização:** 24/08/2026
+**Última atualização:** 01/12/2026
 **Autor:** CampeloSuporte

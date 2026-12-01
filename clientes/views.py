@@ -7648,6 +7648,19 @@ def proxy_web_acesso(request, acesso_id, porta=None, scheme=None, path=''):
     )
 
 
+def _soltar_conexao_banco():
+    """Fecha a conexão do banco desta thread antes de uma espera longa de
+    rede. Se algo depois precisar do banco (sessão, auditoria), o Django
+    reabre sozinho. Dentro de transação não fecha — perderia o atomic."""
+    from django.db import connection
+    if connection.in_atomic_block:
+        return
+    try:
+        connection.close()
+    except Exception:
+        logger.debug('[PROXY_WEB] falha ao soltar conexão do banco', exc_info=True)
+
+
 def _corpo_e_json(content):
     """True quando o corpo é um objeto/array JSON válido (e não HTML)."""
     corpo = content.lstrip(b'\xef\xbb\xbf \t\r\n')
@@ -7725,6 +7738,13 @@ def _proxy_web_executar(request, *, proxy_srv, origem_vpn, target_host, porta_we
         req_headers['token'] = request.META['HTTP_TOKEN']
 
     body = request.body if request.method in ('POST', 'PUT', 'PATCH') else None
+
+    # Daqui em diante é só rede (até dezenas de segundos com o equipamento
+    # mudo). No Daphne cada requisição tem thread própria, e a conexão do
+    # banco ficava presa nela durante toda a espera: um painel SPA que dispara
+    # ~90 chamadas em paralelo contra um equipamento fora esgotou as 100
+    # conexões do Postgres e derrubou o CRM inteiro com 500 (01/12/2026).
+    _soltar_conexao_banco()
 
     try:
         resp = engine.do_request(

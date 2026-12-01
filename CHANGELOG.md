@@ -5,6 +5,16 @@ Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.0.0/).
 
 ---
 
+## [Não publicado] — 2026-12-01 (Proxy web esgotava o Postgres)
+
+### Corrigido
+
+- **CRM inteiro em "ERRO 500" com as conexões do Postgres esgotadas.** O proxy web dos Acessos
+  segurava a conexão do banco durante toda a espera pelo equipamento; um painel SPA (acesso 1455)
+  disparou ~90 chamadas em paralelo contra um equipamento mudo e ocupou 92 das 100 conexões pelo
+  Daphne. Agora `_proxy_web_executar` solta a conexão antes da requisição de rede
+  (`_soltar_conexao_banco`). Ver `docs/proxy_web_acessos.md`.
+
 ## [Não publicado] — 2026-11-28 (Agent NOC: grafo de conhecimento)
 
 ### Adicionado
