@@ -5,6 +5,20 @@ Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.0.0/).
 
 ---
 
+## [Não publicado] — 2026-12-02 (Atendimento: reenviar mensagem que falhou)
+
+### Corrigido
+
+- **Mensagem com ⚠ vermelho não tinha como ser reenviada.** O ícone só dizia "envie de novo" e
+  clicar nele não fazia nada, então o atendente tinha que colar o texto no chat outra vez (e
+  ficavam dois balões iguais). Agora o ⚠ é o botão **Reenviar**: manda a mesma mensagem (texto ou
+  mídia) pelo mesmo balão e só volta o ✓✓ com a Evolution confirmando
+  (`POST api/message/<id>/resend/`, `ConversationService.reenviar_mensagem`).
+- **Falha passageira de DNS derrubava o envio.** Em 02/12 o servidor não resolveu o host da
+  Evolution por alguns segundos (`NameResolutionError`). `EvolutionAPIClient._post` agora tenta
+  mais 2 vezes (1 s e 3 s depois) quando a conexão nem abriu. Timeout de leitura não repete, para
+  o cliente não receber a mensagem duas vezes. Ver `docs/ATENDIMENTO.md`.
+
 ## [Não publicado] — 2026-12-01 (Proxy web esgotava o Postgres)
 
 ### Corrigido

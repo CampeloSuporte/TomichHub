@@ -990,6 +990,29 @@ def api_delete_message(request, message_id):
 
 @staff_required
 @require_http_methods(["POST"])
+def api_resend_message(request, message_id):
+    """Reenvia ao WhatsApp uma mensagem com o aviso vermelho de falha.
+
+    Clique no ⚠ do balão. Usa o mesmo balão (não cria outro) e só tira o
+    aviso quando a Evolution confirma — ver ConversationService.reenviar_mensagem.
+    """
+    try:
+        message = get_object_or_404(
+            Message.objects.select_related('conversation__group__connection', 'reply_to'),
+            id=message_id)
+        if not pode_ver_conversation(request.user, message.conversation):
+            return JsonResponse({'success': False, 'error': 'Conversa de outra instância.'}, status=403)
+        ok, erro = ConversationService.reenviar_mensagem(message, request.user)
+        if not ok:
+            return JsonResponse({'success': False, 'error': erro}, status=400)
+        return JsonResponse({'success': True, 'message_id': str(message.id)})
+    except Exception as e:
+        logger.error(f"Erro ao reenviar mensagem {message_id}: {e}")
+        return JsonResponse({'success': False, 'error': str(e)}, status=400)
+
+
+@staff_required
+@require_http_methods(["POST"])
 def api_react_message(request, message_id):
     """Reage a uma mensagem com um emoji, no WhatsApp e no CRM.
 

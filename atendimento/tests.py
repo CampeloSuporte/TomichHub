@@ -423,6 +423,117 @@ class EnvioNaoConfirmadoTest(TestCase):
         self.assertFalse(msg.envio_falhou)
 
 
+class ReenvioDeMensagemTest(TestCase):
+    """02/12/2026: DNS da Evolution falhou, o balão ficou com o ⚠ e não havia
+    como reenviar — o atendente colava o texto de novo (dois balões)."""
+
+    def setUp(self):
+        self.conversation = _criar_conversa()
+        self.agent = User.objects.create_user(username='bia', first_name='Bia')
+
+    def _falhada(self, texto='pessoal, voltou'):
+        return Message.objects.create(
+            conversation=self.conversation, sender_type='agent', sender=self.agent,
+            sender_name='Bia', message_type='text', content=texto,
+            external_id='falhou_1_x', created_at=timezone.now())
+
+    @mock.patch('atendimento.services.EvolutionAPIClient')
+    def test_reenvio_confirmado_usa_o_mesmo_balao(self, mock_client_cls):
+        mock_client_cls.return_value.send_text.return_value = (True, 'WAMID_NOVO')
+        msg = self._falhada()
+
+        ok, erro = ConversationService.reenviar_mensagem(msg, self.agent)
+
+        self.assertTrue(ok, erro)
+        msg.refresh_from_db()
+        self.assertEqual(msg.external_id, 'WAMID_NOVO')
+        self.assertFalse(msg.envio_falhou)
+        self.assertEqual(Message.objects.filter(conversation=self.conversation).count(), 1)
+        args = mock_client_cls.return_value.send_text.call_args
+        self.assertEqual(args[0][1], '*Bia*\n\npessoal, voltou')
+
+    @mock.patch('atendimento.services.EvolutionAPIClient')
+    def test_reenvio_que_falha_continua_marcado(self, mock_client_cls):
+        mock_client_cls.return_value.send_text.return_value = (False, 'NameResolutionError')
+        msg = self._falhada()
+
+        ok, erro = ConversationService.reenviar_mensagem(msg, self.agent)
+
+        self.assertFalse(ok)
+        self.assertIn('NameResolutionError', erro)
+        msg.refresh_from_db()
+        self.assertTrue(msg.envio_falhou)
+
+    @mock.patch('atendimento.services.EvolutionAPIClient')
+    def test_mensagem_ja_entregue_nao_reenvia(self, mock_client_cls):
+        msg = self._falhada()
+        Message.objects.filter(id=msg.id).update(external_id='3EB0ENTREGUE')
+        msg.refresh_from_db()
+
+        ok, _ = ConversationService.reenviar_mensagem(msg, self.agent)
+
+        self.assertFalse(ok)
+        mock_client_cls.return_value.send_text.assert_not_called()
+
+    @mock.patch('atendimento.services.EvolutionAPIClient')
+    def test_endpoint_reenviar(self, mock_client_cls):
+        mock_client_cls.return_value.send_text.return_value = (True, 'WAMID_API')
+        staff = _dar_2fa(User.objects.create_superuser('adm_reenvio', 'a@a.com', 'x'))
+        self.client.force_login(staff)
+        msg = self._falhada()
+
+        r = self.client.post(reverse('atendimento:api_resend_message', args=[msg.id]))
+
+        self.assertEqual(r.status_code, 200)
+        self.assertTrue(r.json()['success'])
+        msg.refresh_from_db()
+        self.assertEqual(msg.external_id, 'WAMID_API')
+
+
+class PostEvolutionReconexaoTest(TestCase):
+    """Falha antes de conectar (DNS) tenta de novo; depois de conectar, não."""
+
+    def _client(self):
+        from atendimento.services import EvolutionAPIClient
+        c = EvolutionAPIClient.__new__(EvolutionAPIClient)
+        c.base_url = 'https://evo.exemplo'
+        c.session = mock.Mock()
+        c.ESPERAS_RECONEXAO = (0, 0)
+        return c
+
+    def test_dns_falhou_tenta_de_novo(self):
+        import requests
+        from urllib3.exceptions import MaxRetryError, NameResolutionError
+        c = self._client()
+        dns = requests.exceptions.ConnectionError(
+            MaxRetryError(None, '/x', NameResolutionError('evo', None, 'no address')))
+        ok = mock.Mock(status_code=201)
+        c.session.post.side_effect = [dns, ok]
+
+        self.assertIs(c._post('/message/sendText/i', {}), ok)
+        self.assertEqual(c.session.post.call_count, 2)
+
+    def test_timeout_de_leitura_nao_repete(self):
+        import requests
+        c = self._client()
+        c.session.post.side_effect = requests.exceptions.ReadTimeout('read timed out')
+
+        with self.assertRaises(requests.exceptions.ReadTimeout):
+            c._post('/message/sendText/i', {})
+        self.assertEqual(c.session.post.call_count, 1)
+
+    def test_dns_fora_o_tempo_todo_desiste(self):
+        import requests
+        from urllib3.exceptions import MaxRetryError, NameResolutionError
+        c = self._client()
+        c.session.post.side_effect = requests.exceptions.ConnectionError(
+            MaxRetryError(None, '/x', NameResolutionError('evo', None, 'no address')))
+
+        with self.assertRaises(requests.exceptions.ConnectionError):
+            c._post('/message/sendText/i', {})
+        self.assertEqual(c.session.post.call_count, 3)
+
+
 class PreviaDeLinkTest(TestCase):
     """O link da SICONECT (11/11/2026) apontava para uma ISO de 7 GB: a
     Evolution travava montando a prévia e a mensagem nunca saía."""

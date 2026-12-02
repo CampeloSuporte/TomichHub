@@ -1028,7 +1028,10 @@ body {
    confirmação real de entrega/leitura do WhatsApp, por isso cinza (não
    azul, que no WhatsApp real significa "lida pelo cliente"). */
 .msg-tick { font-size:11px; opacity:0.75; }
-.msg-falhou { font-size:12px; color:#ef4444; cursor:help; }
+.msg-falhou { display:inline-flex; align-items:center; gap:4px; font-size:11px; font-weight:600; color:#ef4444; background:rgba(239,68,68,.12); border:1px solid rgba(239,68,68,.45); border-radius:10px; padding:1px 7px; cursor:pointer; line-height:16px; }
+.msg-falhou:hover { background:rgba(239,68,68,.22); }
+.msg-falhou:disabled, .msg-falhou.enviando { opacity:.7; cursor:wait; }
+.msg-falhou i { font-size:12px; }
 /* "editada" antes da hora, como o WhatsApp faz — o histórico não guarda a
    versão anterior, então o marcador é o único sinal de que o texto mudou. */
 .msg-edited { font-size:10.5px; font-style:italic; opacity:.8; }

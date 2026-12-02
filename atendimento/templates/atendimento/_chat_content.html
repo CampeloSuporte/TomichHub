@@ -178,7 +178,7 @@
                 (white-space:pre-wrap), então qualquer indentação do template
                 aqui dentro vira linha em branco e recuo dentro do balão.
                 {% endcomment %}
-                <div class="msg-bubble">{% if not message.excluida %}{% with cit=message.citacao %}{% if cit %}<button type="button" class="msg-quote" data-quote-id="{{ cit.id }}" title="{% if cit.id %}Ir para a mensagem citada{% else %}A mensagem citada não está neste chamado{% endif %}"><div class="msg-quote-autor">{{ cit.sender_name }}</div><div class="msg-quote-texto">{{ cit.preview }}</div></button>{% endif %}{% endwith %}{% endif %}{% if message.excluida %}<span class="msg-apagada"><i class="fas fa-ban"></i>Mensagem apagada</span><span class="msg-meta"><span class="msg-time">{{ message.created_at|date:"H:i" }}</span></span>{% else %}{% if message.message_type == 'image' and message.attachment_url %}<img src="{{ message.attachment_url }}" class="msg-media-img" onclick="openLightbox(this.src)" title="Clique para ampliar">{% if message.content %}<div class="msg-media-caption"><span class="msg-text">{{ message.content|urlize }}</span></div>{% endif %}{% elif message.message_type == 'audio' and message.attachment_url %}<audio controls class="msg-audio-player" preload="none"><source src="{{ message.attachment_url }}"></audio>{% if message.transcricao_status == 'ok' %}<div class="msg-transcricao" title="Transcrição automática">{{ message.transcricao }}</div>{% elif message.transcricao_status == 'pendente' %}<div class="msg-transcricao pendente"><i class="fas fa-spinner fa-spin"></i> Transcrevendo…</div>{% elif message.transcricao_status == 'vazia' %}<div class="msg-transcricao vazia">Sem fala reconhecida no áudio</div>{% elif message.transcricao_status == 'erro' %}<div class="msg-transcricao vazia">Não foi possível transcrever</div>{% endif %}{% elif message.message_type == 'video' and message.attachment_url %}<video controls class="msg-video-player" preload="none"><source src="{{ message.attachment_url }}"></video>{% if message.content %}<div class="msg-media-caption"><span class="msg-text">{{ message.content|urlize }}</span></div>{% endif %}{% elif message.message_type == 'document' and message.attachment_url %}<a href="{{ message.attachment_url }}" target="_blank" class="msg-doc-link"><i class="fas fa-file-alt"></i> {{ message.content|default:"Documento" }}</a>{% else %}<span class="msg-text">{{ message.content|urlize }}</span>{% endif %}<span class="msg-meta">{% if message.edited_at %}<span class="msg-edited" title="Editada às {{ message.edited_at|date:"H:i" }}">editada</span>{% endif %}<span class="msg-time">{{ message.created_at|date:"H:i" }}</span>{% if message.envio_falhou %}<i class="fas fa-exclamation-circle msg-falhou" title="Não chegou no WhatsApp — envie de novo"></i>{% elif message.sender_type == 'agent' %}<i class="fas fa-check-double msg-tick"></i>{% endif %}</span>{% endif %}</div>{% if message.editavel and not message.excluida %}<button type="button" class="msg-edit-btn" title="Editar mensagem"><i class="fas fa-pen"></i></button>{% endif %}{% if message.excluivel %}<button type="button" class="msg-del-btn" title="Apagar mensagem"><i class="fas fa-trash"></i></button>{% endif %}{% if message.reagivel %}<button type="button" class="msg-react-btn" title="Reagir" aria-label="Reagir à mensagem"><i class="far fa-smile"></i></button>{% endif %}{% if message.respondivel %}<button type="button" class="msg-reply-btn" title="Responder" aria-label="Responder a esta mensagem"><i class="fas fa-reply"></i></button>{% endif %}
+                <div class="msg-bubble">{% if not message.excluida %}{% with cit=message.citacao %}{% if cit %}<button type="button" class="msg-quote" data-quote-id="{{ cit.id }}" title="{% if cit.id %}Ir para a mensagem citada{% else %}A mensagem citada não está neste chamado{% endif %}"><div class="msg-quote-autor">{{ cit.sender_name }}</div><div class="msg-quote-texto">{{ cit.preview }}</div></button>{% endif %}{% endwith %}{% endif %}{% if message.excluida %}<span class="msg-apagada"><i class="fas fa-ban"></i>Mensagem apagada</span><span class="msg-meta"><span class="msg-time">{{ message.created_at|date:"H:i" }}</span></span>{% else %}{% if message.message_type == 'image' and message.attachment_url %}<img src="{{ message.attachment_url }}" class="msg-media-img" onclick="openLightbox(this.src)" title="Clique para ampliar">{% if message.content %}<div class="msg-media-caption"><span class="msg-text">{{ message.content|urlize }}</span></div>{% endif %}{% elif message.message_type == 'audio' and message.attachment_url %}<audio controls class="msg-audio-player" preload="none"><source src="{{ message.attachment_url }}"></audio>{% if message.transcricao_status == 'ok' %}<div class="msg-transcricao" title="Transcrição automática">{{ message.transcricao }}</div>{% elif message.transcricao_status == 'pendente' %}<div class="msg-transcricao pendente"><i class="fas fa-spinner fa-spin"></i> Transcrevendo…</div>{% elif message.transcricao_status == 'vazia' %}<div class="msg-transcricao vazia">Sem fala reconhecida no áudio</div>{% elif message.transcricao_status == 'erro' %}<div class="msg-transcricao vazia">Não foi possível transcrever</div>{% endif %}{% elif message.message_type == 'video' and message.attachment_url %}<video controls class="msg-video-player" preload="none"><source src="{{ message.attachment_url }}"></video>{% if message.content %}<div class="msg-media-caption"><span class="msg-text">{{ message.content|urlize }}</span></div>{% endif %}{% elif message.message_type == 'document' and message.attachment_url %}<a href="{{ message.attachment_url }}" target="_blank" class="msg-doc-link"><i class="fas fa-file-alt"></i> {{ message.content|default:"Documento" }}</a>{% else %}<span class="msg-text">{{ message.content|urlize }}</span>{% endif %}<span class="msg-meta">{% if message.edited_at %}<span class="msg-edited" title="Editada às {{ message.edited_at|date:"H:i" }}">editada</span>{% endif %}<span class="msg-time">{{ message.created_at|date:"H:i" }}</span>{% if message.envio_falhou %}<button type="button" class="msg-falhou" title="Não chegou no WhatsApp — clique para reenviar"><i class="fas fa-exclamation-circle"></i><span>Reenviar</span></button>{% elif message.sender_type == 'agent' %}<i class="fas fa-check-double msg-tick"></i>{% endif %}</span>{% endif %}</div>{% if message.editavel and not message.excluida %}<button type="button" class="msg-edit-btn" title="Editar mensagem"><i class="fas fa-pen"></i></button>{% endif %}{% if message.excluivel %}<button type="button" class="msg-del-btn" title="Apagar mensagem"><i class="fas fa-trash"></i></button>{% endif %}{% if message.reagivel %}<button type="button" class="msg-react-btn" title="Reagir" aria-label="Reagir à mensagem"><i class="far fa-smile"></i></button>{% endif %}{% if message.respondivel %}<button type="button" class="msg-reply-btn" title="Responder" aria-label="Responder a esta mensagem"><i class="fas fa-reply"></i></button>{% endif %}
                 {% with reacoes=message.reactions.all %}{% if reacoes %}
                 <div class="msg-reactions" data-reactions-for="{{ message.id }}">
                     {% for r in reacoes %}
@@ -1315,6 +1315,7 @@
     var API_EDIT  = function(id) { return '/atendimento/api/message/' + id + '/edit/'; };
     var API_DEL   = function(id) { return '/atendimento/api/message/' + id + '/delete/'; };
     var API_REACT = function(id) { return '/atendimento/api/message/' + id + '/react/'; };
+    var API_RESEND = function(id) { return '/atendimento/api/message/' + id + '/resend/'; };
     /* As seis do WhatsApp, na mesma ordem. O "+" abre as demais. */
     var REACOES_RAPIDAS = ['👍', '❤️', '😂', '😮', '😢', '🙏'];
     var REACOES_MAIS = ['👏', '🙌', '🎉', '🔥', '✅', '👌', '🤝', '💪', '😊', '😁',
@@ -1989,7 +1990,7 @@
     }
 
     /* Hora + tick dentro do balão, mesmo HTML que o template server-side. */
-    var ICONE_FALHA = '<i class="fas fa-exclamation-circle msg-falhou" title="Não chegou no WhatsApp — envie de novo"></i>';
+    var ICONE_FALHA = '<button type="button" class="msg-falhou" title="Não chegou no WhatsApp — clique para reenviar"><i class="fas fa-exclamation-circle"></i><span>Reenviar</span></button>';
     function renderMeta(cls, timeText, editadaEm, falhou) {
         return '<span class="msg-meta">' +
                (editadaEm ? '<span class="msg-edited" title="Editada às ' + escapeHTML(editadaEm) + '">editada</span>' : '') +
@@ -2007,7 +2008,46 @@
         var tick = meta.querySelector('.msg-tick'); if (tick) tick.remove();
         meta.insertAdjacentHTML('beforeend', ICONE_FALHA);
         var ic = meta.querySelector('.msg-falhou');
-        if (ic && erro) ic.title = 'Não chegou no WhatsApp — envie de novo (' + erro + ')';
+        if (ic && erro) ic.title = 'Não chegou no WhatsApp — clique para reenviar (' + erro + ')';
+    }
+
+    /* Reenvio confirmado (por esta aba ou outra, via WS): volta o ✓✓. */
+    function aplicarReenvio(id) {
+        var el = balaoDaMensagem(id);
+        if (!el) return;
+        var meta = el.querySelector('.msg-meta');
+        if (!meta) return;
+        var ic = meta.querySelector('.msg-falhou'); if (ic) ic.remove();
+        if (!meta.querySelector('.msg-tick'))
+            meta.insertAdjacentHTML('beforeend', '<i class="fas fa-check-double msg-tick"></i>');
+    }
+
+    /* Clique no ⚠: manda a MESMA mensagem de novo, sem criar outro balão.
+       Síncrono no servidor: só tira o aviso com a Evolution confirmando. */
+    function reenviarMensagem(id, btn) {
+        if (btn.disabled) return;
+        btn.disabled = true;
+        btn.classList.add('enviando');
+        var rotulo = btn.querySelector('span');
+        if (rotulo) rotulo.textContent = 'Reenviando…';
+        fetch(API_RESEND(id), {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json', 'X-CSRFToken': CSRF},
+            credentials: 'same-origin'
+        })
+        .then(function(r) { return r.json().then(function(d) { return {ok: r.ok, d: d}; }); })
+        .then(function(res) {
+            if (res.ok && res.d.success) { aplicarReenvio(id); return; }
+            throw new Error((res.d && res.d.error) || 'Não foi possível reenviar.');
+        })
+        .catch(function(err) {
+            btn.disabled = false;
+            btn.classList.remove('enviando');
+            if (rotulo) rotulo.textContent = 'Reenviar';
+            var txt = (err && err.message && err.message !== 'Failed to fetch') ? err.message : 'Falha de conexão ao reenviar.';
+            btn.title = 'Não chegou no WhatsApp — clique para reenviar (' + txt + ')';
+            alert(txt);
+        });
     }
 
     /* Até quando esta mensagem pode ser editada, do ponto de vista da tela.
@@ -2391,6 +2431,14 @@
             return;
         }
 
+        var reenv = e.target.closest('.msg-falhou');
+        if (reenv) {
+            var elRe = reenv.closest('.msg[data-msg-id]');
+            if (!elRe) return;
+            e.preventDefault();
+            reenviarMensagem(elRe.dataset.msgId, reenv);
+            return;
+        }
         var del = e.target.closest('.msg-del-btn');
         if (del) {
             var elDel = del.closest('.msg[data-msg-id]');
@@ -2833,6 +2881,10 @@
                     }
                     if(p.type==='message_failed'&&p.message) {
                         aplicarFalhaEnvio(String(p.message.id), p.message.erro);
+                        return;
+                    }
+                    if(p.type==='message_resent'&&p.message) {
+                        aplicarReenvio(String(p.message.id));
                         return;
                     }
                     /* Agendada que falhou: o servidor apaga o balão e tenta de
