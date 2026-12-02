@@ -409,10 +409,22 @@ systemctl restart gunicorn daphne celery
 
 Caso real: as agendadas das 08:00 (INFOLINE e GREEN TELECOM) e um link na SICONECT.
 
-- **Como aparece agora:** o balão troca o ✓✓ por um **⚠ vermelho** ("Não chegou no WhatsApp — envie
-  de novo"). A `Message` fica com `external_id` `falhou_<ms>_<id>` (`Message.envio_falhou`), e a
+- **Como aparece agora:** o balão troca o ✓✓ por um **⚠ vermelho** ("Não chegou no WhatsApp — clique
+  para reenviar"). A `Message` fica com `external_id` `falhou_<ms>_<id>` (`Message.envio_falhou`), e a
   tela aberta recebe o evento WS `message_failed`. Antes a falha do envio em background (thread)
   só ia para o log e o balão mostrava ✓✓.
+- **Reenviar (02/12/2026):** o ⚠ virou o botão **Reenviar** no próprio balão. Ele chama
+  `POST /atendimento/api/message/<id>/resend/` → `ConversationService.reenviar_mensagem`, que manda
+  o mesmo texto (ou a mídia, relida de `attachment_url`) ao WhatsApp **de forma síncrona**, sem
+  criar outro balão. Com a Evolution confirmando, o `external_id` vira o wamid e o ✓✓ volta (evento
+  WS `message_resent` para as outras abas). Se falhar de novo, o ⚠ continua e o motivo aparece
+  para quem clicou. As menções "@" reenviadas saem como texto, sem notificar. Antes não existia
+  reenvio: o atendente colava o texto de novo e ficavam dois balões iguais no chat.
+- **DNS/conexão passageiros (02/12/2026):** `EvolutionAPIClient._post` tenta de novo (após 1 s e
+  depois 3 s) quando a conexão nem abriu (`NameResolutionError`, conexão recusada, `ConnectTimeout`,
+  ver `_falha_antes_de_conectar`). Timeout de leitura ou conexão cortada **não** repete, porque a
+  Evolution pode já ter entregado. Caso real: às 10:44 e 10:45 o DNS do servidor não resolveu
+  `evolution-api-…easypanel.host` e duas mensagens ficaram com o ⚠.
 - **Agendadas:** `enviar_mensagens_agendadas` chama `send_message`/`send_media` com
   `sincrono=True`. Só vira `sent` com o wamid da Evolution. Na falha, o balão é removido (evento
   `message_removed`), `attempts` +1, `last_error` guarda o motivo e a próxima tentativa sai no

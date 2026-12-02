@@ -1232,6 +1232,21 @@ def _alternar_nono_digito(jid: str) -> Optional[str]:
     return None
 
 
+def _falha_antes_de_conectar(erro) -> bool:
+    """O pedido HTTP nem saiu: DNS não resolveu, conexão recusada ou o
+    tempo de *conexão* estourou. Ver EvolutionAPIClient._post."""
+    if isinstance(erro, requests.exceptions.ConnectTimeout):
+        return True
+    if not isinstance(erro, requests.exceptions.ConnectionError):
+        return False
+    from urllib3.exceptions import MaxRetryError, NewConnectionError
+    causa = erro.args[0] if erro.args else None
+    if isinstance(causa, MaxRetryError):
+        causa = causa.reason
+    # NameResolutionError (urllib3 2.x) é subclasse de NewConnectionError.
+    return isinstance(causa, NewConnectionError)
+
+
 class EvolutionAPIClient:
     """Cliente para Evolution API v2"""
 
@@ -1249,8 +1264,31 @@ class EvolutionAPIClient:
     def _get(self, path: str, params=None, timeout=15) -> requests.Response:
         return self.session.get(f"{self.base_url}{path}", params=params, timeout=timeout)
 
+    #: Esperas entre as tentativas de um POST que nem chegou a conectar.
+    ESPERAS_RECONEXAO = (1, 3)
+
     def _post(self, path: str, payload=None, timeout=30) -> requests.Response:
-        return self.session.post(f"{self.base_url}{path}", json=payload or {}, timeout=timeout)
+        """POST na Evolution, tentando de novo quando a conexão nem abriu.
+
+        Em 02/12/2026 o DNS do servidor falhou por alguns segundos
+        (NameResolutionError) e duas mensagens do chat ficaram com o aviso
+        vermelho. Falha de DNS/conexão recusada/timeout de *conexão* é
+        segura de repetir: o pedido não saiu daqui, então não há risco de o
+        cliente receber a mensagem duas vezes. Erro depois de conectar
+        (timeout de leitura, conexão cortada) não repete — a Evolution pode
+        já ter entregado.
+        """
+        import time as _t
+        url = f"{self.base_url}{path}"
+        for espera in self.ESPERAS_RECONEXAO + (None,):
+            try:
+                return self.session.post(url, json=payload or {}, timeout=timeout)
+            except requests.exceptions.RequestException as e:
+                if espera is None or not _falha_antes_de_conectar(e):
+                    raise
+                logger.warning(f"Evolution inacessível ({e.__class__.__name__}) em {path}; "
+                               f"nova tentativa em {espera}s")
+                _t.sleep(espera)
 
     def _delete(self, path: str, payload=None, timeout=30) -> requests.Response:
         # A Evolution espera o corpo num DELETE (não é query string) — é o
@@ -2705,6 +2743,71 @@ class ConversationService:
         except Exception as e:
             logger.error(f"Erro ao enviar mensagem: {e}")
             return False, str(e)
+
+    @staticmethod
+    def reenviar_mensagem(message, agent=None) -> Tuple[bool, str]:
+        """Manda de novo ao WhatsApp uma mensagem que ficou com o aviso
+        vermelho (`falhou_…`, ver _marcar_falha_envio).
+
+        Reaproveita o MESMO balão: antes não havia reenvio, o ícone só dizia
+        "envie de novo" e o atendente tinha que colar o texto outra vez,
+        deixando dois balões iguais no chat. Síncrono como editar/apagar: a
+        tela só tira o aviso com a Evolution confirmando; se falhar de novo,
+        o balão continua marcado e o motivo volta para quem clicou.
+        """
+        if not message.envio_falhou or message.excluida:
+            return False, 'Esta mensagem não está marcada como falha de envio.'
+        conversation = message.conversation
+        group = conversation.group
+        if not group or not group.connection:
+            return False, 'Conversa sem grupo/conexão do WhatsApp.'
+
+        quoted = None
+        if message.reply_to_id:
+            ok, quoted, erro = ConversationService._quoted_para_envio(message.reply_to, group)
+            if not ok:
+                return False, erro
+
+        # O content guarda o texto legível ("@João"): a menção sai sem
+        # notificar, mas o texto chega igual ao que está no balão.
+        texto_wa = message.content or ''
+        cabecalho = f"*{message.sender_name or ConversationService.get_agent_display_name(agent)}*"
+        try:
+            client = EvolutionAPIClient(group.connection)
+            if message.message_type == 'text':
+                ok, remote_id = client.send_text(
+                    group.jid, f"{cabecalho}\n\n{texto_wa}", quoted=quoted)
+            elif message.message_type in ('image', 'video', 'audio', 'document') and message.attachment_url:
+                media_b64 = _read_attachment_as_base64(message.attachment_url)
+                if message.message_type == 'audio':
+                    ok, remote_id = client.send_audio(group.jid, media_b64, quoted=quoted)
+                else:
+                    # send_media grava no content a legenda, ou o nome do
+                    # documento, ou o rótulo do tipo quando não há legenda.
+                    conteudo = message.content or ''
+                    if message.message_type == 'document':
+                        nome, legenda = message.file_name or conteudo or 'arquivo', ''
+                    else:
+                        nome = message.file_name or 'arquivo'
+                        legenda = '' if conteudo in ('Imagem', 'Vídeo') else conteudo
+                    ok, remote_id = client.send_media(
+                        group.jid, mediatype=message.message_type, media_b64=media_b64,
+                        filename=nome, caption=legenda, quoted=quoted)
+            else:
+                return False, 'Este tipo de mensagem não pode ser reenviado.'
+        except Exception as e:
+            ok, remote_id = False, str(e)
+
+        if not ok:
+            logger.error(f"Reenvio falhou (msg {message.id}): {remote_id}")
+            _marcar_falha_envio(message.id, str(conversation.id), remote_id)
+            return False, f"O WhatsApp não confirmou o envio: {(remote_id or 'sem resposta')[:200]}"
+
+        message.external_id = remote_id or f"sending_{int(timezone.now().timestamp() * 1000)}_{message.id}"
+        message.save(update_fields=['external_id'])
+        _ws_send_conversation(str(conversation.id), {
+            'type': 'message_resent', 'message': {'id': str(message.id)}})
+        return True, ''
 
     # O WhatsApp só aceita editar mensagem própria e dentro de 15 min do
     # envio — depois disso o próprio aplicativo esconde a opção. Manter o
