@@ -9913,6 +9913,8 @@ def openvpn_listar(request, cliente_id):
             'vpn_password': c.vpn_password,
             'ppp_profile': c.ppp_profile,
             'usar_profile_existente': c.usar_profile_existente,
+            'modo':        c.modo,
+            'ca_nome':     c.ca_nome,
             'tem_arquivo': bool(c.ovpn_path),
             'criado_em':   c.criado_em.strftime('%d/%m/%Y %H:%M'),
             'usuarios':    usuarios,
@@ -9959,6 +9961,8 @@ def openvpn_criar(request, cliente_id):
             cert_passphrase = body.get('cert_passphrase') or gerar_senha(10),
             rate_limit      = body.get('rate_limit', '50M/50M'),
             usar_profile_existente = body.get('usar_profile_existente', True) is not False,
+            # 'anexar' = só certificado + usuário no servidor que já existe na RB
+            modo            = 'anexar' if body.get('modo') == 'anexar' else 'completo',
             status          = 'configurando',
         )
 

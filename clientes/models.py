@@ -1146,6 +1146,19 @@ class OpenVPNConfig(models.Model):
     # não tem nenhum ou o operador pedir. Ver docs/openvpn_mikrotik_servidor.md.
     usar_profile_existente = models.BooleanField(default=True)
     ppp_profile     = models.CharField(max_length=100, blank=True, default='OPEN_VPN')
+    # 'anexar' = nova VPN (certificado + usuário) no servidor OpenVPN que a RB
+    # já tem em produção: não recria CA/servidor, não mexe em pool, NAT,
+    # firewall nem no ovpn-server. Ver docs/openvpn_mikrotik_servidor.md.
+    MODOS = [('completo', 'Configurar o servidor'),
+             ('anexar',   'Nova VPN no servidor existente')]
+    modo            = models.CharField(max_length=10, choices=MODOS, default='completo')
+    # Lidos do servidor existente no modo 'anexar' (vazio = padrão da plataforma)
+    ca_nome         = models.CharField(max_length=100, blank=True)
+    ovpn_cifra      = models.CharField(max_length=30, blank=True)
+    ovpn_auth       = models.CharField(max_length=20, blank=True)
+    ovpn_proto      = models.CharField(max_length=5, blank=True)
+    ovpn_dev        = models.CharField(max_length=5, blank=True)
+    ovpn_remote_cert_tls = models.BooleanField(default=True)
     ovpn_path       = models.CharField(max_length=500, blank=True)
     status          = models.CharField(max_length=20, choices=STATUS,
                                        default='configurando')
