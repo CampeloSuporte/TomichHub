@@ -315,8 +315,7 @@ def _ler_ovpn_server(client, usa_lista):
             instancias.append({
                 'nome':        kv['name'],
                 'ativo':       'X' not in flags and kv.get('disabled') != 'yes',
-                'certificado': kv.get('certificate', ''),
-                'porta':       kv.get('port', ''),
+                **_campos_ovpn_server(kv),
             })
         return instancias
 
@@ -329,9 +328,22 @@ def _ler_ovpn_server(client, usa_lista):
     return [{
         'nome':        '',
         'ativo':       kv.get('enabled') == 'yes',
+        **_campos_ovpn_server(kv),
+    }]
+
+
+def _campos_ovpn_server(kv):
+    """Campos comuns do print do ovpn-server (lista `terse` ou `chave: valor`)."""
+    return {
         'certificado': kv.get('certificate', ''),
         'porta':       kv.get('port', ''),
-    }]
+        'auth':        kv.get('auth', ''),
+        'cipher':      kv.get('cipher', ''),
+        'profile':     kv.get('default-profile', ''),
+        'exige_cert':  kv.get('require-client-certificate', 'yes') != 'no',
+        'protocolo':   kv.get('protocol', 'tcp') or 'tcp',   # v6 não tem: só TCP
+        'modo':        kv.get('mode', 'ip') or 'ip',
+    }
 
 
 def _checar_servidor_existente(instancias, porta, usa_lista):
@@ -522,7 +534,7 @@ def _aguardar_cert(client, nome, tentativas=15):
 # Download de certificados via SFTP
 # ─────────────────────────────────────────────────────────────────────────────
 
-def _baixar_sftp(client, nome_vpn):
+def _baixar_sftp(client, nome_vpn, ca_arquivo='CA'):
     """
     Tenta baixar CA.crt, {nome}.crt e {nome}.key via SFTP.
     Retorna (ca_pem, cert_pem, key_pem) ou lança Exception.
@@ -533,7 +545,7 @@ def _baixar_sftp(client, nome_vpn):
             with sftp.open(path) as f:
                 return f.read().decode('utf-8', errors='replace')
 
-        ca   = ler('CA.crt')
+        ca   = ler(f'{ca_arquivo}.crt')
         cert = ler(f'{nome_vpn}.crt')
         key  = ler(f'{nome_vpn}.key')
         return ca, cert, key
@@ -541,7 +553,7 @@ def _baixar_sftp(client, nome_vpn):
         sftp.close()
 
 
-def _baixar_via_ssh(client, nome_vpn):
+def _baixar_via_ssh(client, nome_vpn, ca_arquivo='CA'):
     """
     Fallback: lê conteúdo dos arquivos via comando MikroTik
     `:put [/file get [find name=X] contents]`.
@@ -551,7 +563,7 @@ def _baixar_via_ssh(client, nome_vpn):
         out, _ = _exec(client, cmd, timeout=30)
         return out if out else None
 
-    ca   = ler('CA.crt')
+    ca   = ler(f'{ca_arquivo}.crt')
     cert = ler(f'{nome_vpn}.crt')
     key  = ler(f'{nome_vpn}.key')
     return ca, cert, key
@@ -563,21 +575,21 @@ def _listar_arquivos(client):
     return out or '(sem saída)'
 
 
-def baixar_certificados(client, nome_vpn):
+def baixar_certificados(client, nome_vpn, ca_arquivo='CA'):
     """Tenta SFTP; se falhar, usa SSH command fallback."""
     # Log diagnóstico: lista arquivos disponíveis
     arquivos = _listar_arquivos(client)
     logger.info(f'Arquivos no MikroTik antes do download:\n{arquivos}')
 
     try:
-        ca, cert, key = _baixar_sftp(client, nome_vpn)
+        ca, cert, key = _baixar_sftp(client, nome_vpn, ca_arquivo)
         if all([ca, cert, key]):
             logger.info('Certificados baixados via SFTP')
             return ca, cert, key
     except Exception as e:
         logger.warning(f'SFTP falhou ({e}), tentando via comando SSH…')
 
-    ca, cert, key = _baixar_via_ssh(client, nome_vpn)
+    ca, cert, key = _baixar_via_ssh(client, nome_vpn, ca_arquivo)
     if all([ca, cert, key]):
         logger.info('Certificados baixados via comando SSH')
         return ca, cert, key
@@ -609,12 +621,16 @@ def _descriptografar_chave(key_pem, passphrase):
         return key_pem
 
 
-def gerar_ovpn(ip_pub, porta, ca_pem, cert_pem, key_pem, passphrase=''):
-    """Monta o conteúdo completo do arquivo .ovpn."""
+def gerar_ovpn(ip_pub, porta, ca_pem, cert_pem, key_pem, passphrase='',
+               cipher='AES-256-CBC', auth='SHA1', proto='tcp', dev='tun',
+               remote_cert_tls=True):
+    """Monta o conteúdo completo do arquivo .ovpn. Os padrões são o que a
+    plataforma configura no ovpn-server; no modo 'anexar' vêm do servidor
+    que já existe na RB (`_params_cliente_ovpn`)."""
     return (
         f"client\n"
-        f"dev tun\n"
-        f"proto tcp\n"
+        f"dev {dev}\n"
+        f"proto {proto}\n"
         f"remote {ip_pub} {porta}\n"
         f"nobind\n"
         f"user nobody\n"
@@ -622,11 +638,11 @@ def gerar_ovpn(ip_pub, porta, ca_pem, cert_pem, key_pem, passphrase=''):
         f"persist-tun\n"
         f"persist-key\n"
         f"tls-client\n"
-        f"remote-cert-tls server\n"
+        f"{'remote-cert-tls server' + chr(10) if remote_cert_tls else ''}"
         f"verb 4\n"
         f"mute 10\n"
-        f"cipher AES-256-CBC\n"
-        f"auth SHA1\n"
+        f"cipher {cipher}\n"
+        f"auth {auth}\n"
         f"pull\n"
         f"auth-user-pass\n"
         f"connect-retry 1\n"
@@ -637,6 +653,252 @@ def gerar_ovpn(ip_pub, porta, ca_pem, cert_pem, key_pem, passphrase=''):
         f"<cert>\n{cert_pem.strip()}\n</cert>\n"
         f"<key>\n{key_pem.strip()}\n</key>\n"
     )
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Modo 'anexar' — nova VPN no servidor OpenVPN que a RB já tem em produção
+# ─────────────────────────────────────────────────────────────────────────────
+# O fluxo completo apaga e recria CA, Servidor-OPEN, pool, profile, NAT, regra
+# de firewall e reconfigura o ovpn-server: numa RB com VPN em produção isso
+# invalida o .ovpn de todo mundo (a CA nova não reconhece os certificados
+# antigos). Aqui só se ADICIONA: um certificado de cliente assinado pela CA
+# que já assina o servidor existente e um secret PPP. Nada é removido nem
+# alterado; nome de certificado ou de usuário já existente = recusa.
+
+# Preferência; nomes do RouterOS → nomes do OpenVPN. aes256-cbc primeiro: é o
+# que o .ovpn da plataforma sempre usou (v6 chama de "aes256").
+_CIFRAS_OVPN = [
+    ('aes256-cbc', 'AES-256-CBC'), ('aes256', 'AES-256-CBC'), ('aes256-gcm', 'AES-256-GCM'),
+    ('aes192-cbc', 'AES-192-CBC'), ('aes192', 'AES-192-CBC'), ('aes192-gcm', 'AES-192-GCM'),
+    ('aes128-cbc', 'AES-128-CBC'), ('aes128', 'AES-128-CBC'), ('aes128-gcm', 'AES-128-GCM'),
+    ('blowfish128', 'BF-CBC'),
+]
+_AUTHS_OVPN = [('sha1', 'SHA1'), ('sha256', 'SHA256'), ('sha512', 'SHA512'), ('md5', 'MD5')]
+
+
+def _q(valor):
+    """Valor entre aspas para o CLI do RouterOS (escapa \\, " e $)."""
+    v = str(valor).replace('\\', '\\\\').replace('"', '\\"').replace('$', '\\$')
+    return f'"{v}"'
+
+
+def _escolher_servidor(instancias, porta):
+    """Servidor ativo ao qual a nova VPN se liga: o da porta informada ou,
+    se só houver um ativo, ele. Retorna (servidor, erro)."""
+    ativos = [i for i in instancias if i['ativo']]
+    if not ativos:
+        return None, ('A RB não tem servidor OpenVPN ativo para receber a nova VPN — '
+                      'use "Configurar o servidor". Nada foi alterado na RB.')
+    mesma = [i for i in ativos if str(i['porta']) == str(porta)]
+    if mesma:
+        return mesma[0], ''
+    if len(ativos) == 1:
+        return ativos[0], ''
+    portas = ', '.join(str(i['porta']) for i in ativos)
+    return None, (f'A RB tem {len(ativos)} servidores OpenVPN ativos (portas {portas}) e nenhum '
+                  f'na porta {porta}. Informe a porta do servidor que deve receber a nova VPN. '
+                  f'Nada foi alterado na RB.')
+
+
+def _params_cliente_ovpn(servidor):
+    """cipher/auth/proto/dev do .ovpn compatíveis com o servidor existente.
+    Retorna (params, erro)."""
+    def escolher(campo, tabela, padrao):
+        aceitos = {c.strip() for c in (servidor.get(campo) or '').split(',') if c.strip()}
+        if not aceitos:
+            return padrao
+        return next((ovpn for ros, ovpn in tabela if ros in aceitos), None)
+
+    cipher = escolher('cipher', _CIFRAS_OVPN, 'AES-256-CBC')
+    auth   = escolher('auth', _AUTHS_OVPN, 'SHA1')
+    if not cipher or not auth:
+        return None, (f'O servidor OpenVPN da RB usa cipher "{servidor.get("cipher")}" / auth '
+                      f'"{servidor.get("auth")}", que a plataforma não sabe reproduzir no .ovpn. '
+                      f'Nada foi alterado na RB.')
+    return {
+        'cipher': cipher,
+        'auth':   auth,
+        'proto':  'udp' if servidor.get('protocolo') == 'udp' else 'tcp',
+        'dev':    'tap' if servidor.get('modo') == 'ethernet' else 'tun',
+    }, ''
+
+
+def _ler_cert(client, nome):
+    """{'ca', 'chave', 'usos'} do certificado `nome` na RB, ou None se não existe.
+    `ca` = nome da CA (da própria RB) que o assinou; vazio se autoassinado/importado."""
+    cmd = (f':local c [/certificate find where name={_q(nome)}]; '
+           ':if ([:len $c] = 0) do={:put "AUSENTE"} else={'
+           ':put ([:tostr [/certificate get $c ca]] . "|" . '
+           '[:tostr [/certificate get $c private-key]] . "|" . '
+           '[:tostr [/certificate get $c key-usage]])}')
+    out, err = _exec(client, cmd, timeout=20)
+    erro = _erro_mikrotik(out) or _erro_mikrotik(err)
+    linhas = [l.strip() for l in out.splitlines() if l.strip()]
+    if erro or not linhas:
+        raise RuntimeError(f'Não deu para ler o certificado "{nome}" na RB: {erro or err or "sem resposta"}')
+    if linhas[-1] == 'AUSENTE':
+        return None
+    ca, _, resto = linhas[-1].partition('|')
+    chave, _, usos = resto.partition('|')
+    return {'ca': ca.strip(), 'chave': chave.strip() == 'true',
+            'usos': {u for u in usos.strip().split(';') if u}}
+
+
+def _secret_existe(client, username):
+    out, err = _exec(client, f'/ppp secret print count-only where name={_q(username)}', timeout=20)
+    if _erro_mikrotik(out) or _erro_mikrotik(err) or not out.strip().isdigit():
+        raise RuntimeError(f'Não deu para conferir se o usuário "{username}" já existe na RB: {out or err}')
+    return out.strip() != '0'
+
+
+def _profile_dos_usuarios_ovpn(client):
+    """(profile, qtd) mais usado pelos secrets OpenVPN que já existem — o novo
+    usuário cai na mesma faixa deles. Sem nenhum: 'default', que no
+    ovpn-server vira o default-profile do servidor."""
+    out, err = _exec(
+        client,
+        ':foreach i in=[/ppp secret find where service=ovpn] do={:put [/ppp secret get $i profile]}',
+        timeout=60)
+    if _erro_mikrotik(out) or _erro_mikrotik(err):
+        return 'default', 0
+    uso = Counter(l.strip() for l in out.splitlines() if l.strip())
+    return uso.most_common(1)[0] if uso else ('default', 0)
+
+
+def _preparar_anexo(client, servidor, nome, username):
+    """Checagens só de leitura do modo 'anexar'. Retorna (ca, cert_srv, erro)."""
+    cert_nome = servidor['certificado']
+    if not cert_nome or cert_nome == 'none':
+        return None, None, ('O servidor OpenVPN da RB não usa certificado — não há CA para assinar '
+                            'a nova VPN. Nada foi alterado na RB.')
+    cert_srv = _ler_cert(client, cert_nome)
+    if not cert_srv:
+        return None, None, (f'O certificado "{cert_nome}" do servidor OpenVPN não foi encontrado na RB. '
+                            f'Nada foi alterado na RB.')
+    ca = cert_srv['ca']
+    if not ca:
+        return None, None, (f'O certificado "{cert_nome}" do servidor não foi assinado por uma CA da '
+                            f'própria RB (autoassinado ou importado) — não dá para emitir um certificado '
+                            f'que esse servidor aceite. Nada foi alterado na RB.')
+    cert_ca = _ler_cert(client, ca)
+    if not cert_ca or not cert_ca['chave']:
+        return None, None, (f'A CA "{ca}" que assina o servidor não tem a chave privada na RB '
+                            f'(foi importada) — não dá para assinar um certificado novo. '
+                            f'Nada foi alterado na RB.')
+    if _ler_cert(client, nome):
+        return None, None, (f'Já existe um certificado "{nome}" na RB. Escolha outro nome para a nova '
+                            f'VPN — o existente não é tocado. Nada foi alterado na RB.')
+    if _secret_existe(client, username):
+        return None, None, (f'Já existe um usuário PPP "{username}" na RB. Escolha outro nome/usuário — '
+                            f'o existente não é tocado. Nada foi alterado na RB.')
+    return ca, cert_srv, ''
+
+
+def _emitir_no_ca(client, ca, nome, username, password, profile, passphrase, base, logs):
+    """Só ADICIONA na RB: certificado `nome` assinado pela CA existente e o
+    secret PPP. Os arquivos exportados têm nome próprio (`base`, nunca
+    CA.crt/<nome>.crt de alguém) e são apagados depois do download.
+    Retorna (ca_pem, cert_pem, key_pem). Levanta RuntimeError se a RB recusar."""
+    def rodar(cmds):
+        for cmd in cmds:
+            if cmd.startswith('__DELAY_'):
+                time.sleep(int(cmd.split('_')[3]))
+                continue
+            out, err = _exec(client, cmd, timeout=90)
+            logs.append(f'$ {cmd}\n{out}\n{("ERR: " + err) if err else ""}\n')
+            erro = _erro_mikrotik(out) or _erro_mikrotik(err)
+            if erro:
+                raise RuntimeError(f'Comando recusado pelo MikroTik: {erro}')
+
+    arquivos = [f'{base}-ca.crt', f'{base}.crt', f'{base}.key']
+    limpar = [f'/file remove [find name={_q(a)}]' for a in arquivos]
+    rodar(limpar + [
+        f'/certificate add name={_q(nome)} common-name={_q(nome)} key-usage=tls-client',
+        f'/certificate sign {_q(nome)} ca={_q(ca)}',
+        '__DELAY_5__',
+        f'/certificate export-certificate {_q(ca)} type=pem file-name={base}-ca',
+        '__DELAY_3__',
+        f'/certificate export-certificate {_q(nome)} type=pem file-name={base} '
+        f'export-passphrase={_q(passphrase)}',
+        '__DELAY_3__',
+    ])
+    time.sleep(2)
+    try:
+        ca_pem, cert_pem, key_pem = baixar_certificados(client, base, ca_arquivo=f'{base}-ca')
+    finally:
+        # A chave privada não fica largada no flash da RB.
+        for cmd in limpar:
+            _exec(client, cmd, timeout=20)
+    rodar([f'/ppp secret add name={_q(username)} password={_q(password)} '
+           f'service=ovpn profile={_q(profile)}'])
+    return ca_pem, cert_pem, _descriptografar_chave(key_pem, passphrase)
+
+
+def _gravar_ovpn(cliente_id, filename, conteudo):
+    ovpn_dir = os.path.join(settings.MEDIA_ROOT, 'openvpn', f'cliente_{cliente_id}')
+    os.makedirs(ovpn_dir, exist_ok=True)
+    caminho = os.path.join(ovpn_dir, filename)
+    with open(caminho, 'w') as f:
+        f.write(conteudo)
+    return os.path.relpath(caminho, settings.MEDIA_ROOT)
+
+
+def _ovpn_da_config(config, ca_pem, cert_pem, key_pem):
+    return gerar_ovpn(
+        config.ip_publico, config.porta, ca_pem, cert_pem, key_pem,
+        cipher=config.ovpn_cifra or 'AES-256-CBC', auth=config.ovpn_auth or 'SHA1',
+        proto=config.ovpn_proto or 'tcp', dev=config.ovpn_dev or 'tun',
+        remote_cert_tls=config.ovpn_remote_cert_tls)
+
+
+def _anexar_ao_servidor_existente(client, config, usa_lista):
+    """Modo 'anexar' de `executar_config_openvpn` (conexão já aberta)."""
+    logs = []
+    servidor, erro = _escolher_servidor(_ler_ovpn_server(client, usa_lista), config.porta)
+    if not erro:
+        ca, cert_srv, erro = _preparar_anexo(client, servidor, config.nome_vpn, config.vpn_username)
+    if not erro:
+        params, erro = _params_cliente_ovpn(servidor)
+    if erro:
+        _falhar(config, logs, erro)
+        return
+
+    profile, qtd = _profile_dos_usuarios_ovpn(client)
+    logs.append(
+        f'# Nova VPN no servidor OpenVPN existente{" " + servidor["nome"] if servidor["nome"] else ""} '
+        f'(porta {servidor["porta"]}, certificado "{servidor["certificado"]}", CA "{ca}").\n'
+        f'# Só é adicionado: certificado "{config.nome_vpn}" assinado pela CA "{ca}" e o usuário PPP\n'
+        f'# "{config.vpn_username}". CA, servidor, pool, profile, NAT e firewall ficam como estão.\n'
+        f'# Profile PPP "{profile}" ('
+        + (f'o dos {qtd} usuário(s) OpenVPN que já existem' if qtd
+           else f'nenhum usuário OpenVPN na RB; vale o default-profile do servidor, "{servidor["profile"]}"')
+        + f'). .ovpn: {params["proto"]}, {params["cipher"]}/{params["auth"]}.\n'
+    )
+
+    config.porta                = int(servidor['porta'] or config.porta)
+    config.ca_nome              = ca
+    config.ppp_profile          = profile
+    config.ovpn_cifra           = params['cipher']
+    config.ovpn_auth            = params['auth']
+    config.ovpn_proto           = params['proto']
+    config.ovpn_dev             = params['dev']
+    config.ovpn_remote_cert_tls = 'tls-server' in cert_srv['usos']
+    config.save(update_fields=['porta', 'ca_nome', 'ppp_profile', 'ovpn_cifra', 'ovpn_auth',
+                               'ovpn_proto', 'ovpn_dev', 'ovpn_remote_cert_tls'])
+    try:
+        ca_pem, cert_pem, key_pem = _emitir_no_ca(
+            client, ca, config.nome_vpn, config.vpn_username, config.vpn_password,
+            profile, config.cert_passphrase, f'crm-ovpn-{config.id}', logs)
+    except RuntimeError as exc:
+        _falhar(config, logs, str(exc))
+        return
+
+    config.logs      = '\n'.join(logs)
+    config.ovpn_path = _gravar_ovpn(config.cliente_id, f'{config.nome_vpn}_{config.id}.ovpn',
+                                    _ovpn_da_config(config, ca_pem, cert_pem, key_pem))
+    config.status    = 'concluido'
+    config.save(update_fields=['ovpn_path', 'status', 'logs'])
+    logger.info(f'OpenVPN [{config.id}]: nova VPN anexada ao servidor existente')
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -732,6 +994,13 @@ def executar_config_openvpn(config_id):
                 f'OpenVPN [{config_id}]: /interface ovpn-server server '
                 f'{"suporta lista (add)" if usa_lista else "é objeto único (set)"}'
             )
+
+        if config.modo == 'anexar':
+            # Sonda direto: a versão escolhida no cadastro pode estar errada,
+            # e aqui o servidor que importa é o que já está na RB.
+            _anexar_ao_servidor_existente(
+                client, config, usa_lista or _ovpn_server_suporta_lista(client))
+            return
 
         # ── Checagens prévias (só leitura) ────────────────────────────────
         # Se alguma barrar, retorna antes do primeiro comando: a RB fica
@@ -920,6 +1189,28 @@ def adicionar_usuario_openvpn(usuario_id):
             timeout=30, look_for_keys=False, allow_agent=False, banner_timeout=30,
         )
         client.get_transport().set_keepalive(10)
+
+        if config.modo == 'anexar':
+            # Config ligada a um servidor que não é da plataforma: mesma regra
+            # do anexo — só adiciona, nome repetido é recusa (nunca remove).
+            logs = []
+            existe = (_ler_cert(client, nome) and f'certificado "{nome}"') or \
+                     (_secret_existe(client, username) and f'usuário PPP "{username}"')
+            if existe:
+                raise RuntimeError(f'Já existe {existe} na RB. Escolha outro nome — o existente '
+                                   f'não é tocado. Nada foi alterado na RB.')
+            try:
+                ca_pem, cert_pem, key_pem = _emitir_no_ca(
+                    client, config.ca_nome or 'CA', nome, username, password,
+                    config.ppp_profile or 'default', passphrase, f'crm-ovpn-u{usuario_id}', logs)
+            finally:
+                usuario.logs = '\n'.join(logs)
+                usuario.save(update_fields=['logs'])
+            usuario.ovpn_path = _gravar_ovpn(config.cliente_id, f'{nome}_{usuario_id}.ovpn',
+                                             _ovpn_da_config(config, ca_pem, cert_pem, key_pem))
+            usuario.status    = 'concluido'
+            usuario.save(update_fields=['ovpn_path', 'status'])
+            return
 
         # ── Comandos: apenas cert + usuário (sem reconfigurar o servidor) ─
         cmds = [

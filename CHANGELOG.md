@@ -5,6 +5,20 @@ Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.0.0/).
 
 ---
 
+## [Não publicado] — 2026-12-02 (OpenVPN: nova VPN sem mexer na que já existe)
+
+### Adicionado
+
+- **Gerar uma nova VPN OpenVPN numa RB que já tem uma em produção.** O modal *Nova Configuração
+  OpenVPN* (aba VPN) ganhou **"O que fazer na RB"**. A opção nova, **"Nova VPN no servidor que já
+  existe"**, só adiciona um certificado de cliente assinado pela CA do servidor existente e um usuário
+  PPP. CA, servidor, pool, profile, NAT e firewall ficam como estão, e se o nome do certificado ou do
+  usuário já existir a geração é recusada (nada é removido). O `.ovpn` segue a porta, o protocolo,
+  a cifra e o auth do servidor que já está na RB. O fluxo antigo apagava e recriava a CA e o
+  `Servidor-OPEN`, e com isso o `.ovpn` de todo mundo que já usava a VPN parava de funcionar.
+  Novos campos em `OpenVPNConfig` (`modo`, `ca_nome`, `ovpn_*`, migração 0132). Ver
+  `docs/openvpn_mikrotik_servidor.md`.
+
 ## [Não publicado] — 2026-12-02 (Atendimento: reenviar mensagem que falhou)
 
 ### Corrigido

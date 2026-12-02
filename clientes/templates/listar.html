@@ -2339,6 +2339,18 @@
                 </div>
                 <div class="modal-body">
                     <div class="row g-3">
+                        <div class="col-12">
+                            <label class="form-label text-muted" style="font-size:.82rem">O que fazer na RB</label>
+                            <select id="ovpn-modo" class="form-select form-select-sm" onchange="ovpnModoMudou()"
+                                style="background:var(--card-bg);color:var(--text-light);border-color:var(--border);">
+                                <option value="completo" style="background-color:var(--card-bg);color:var(--text-light);">Configurar o servidor OpenVPN (CA, certificados, servidor, firewall)</option>
+                                <option value="anexar" style="background-color:var(--card-bg);color:var(--text-light);">Nova VPN no servidor que já existe — não altera nada do que está na RB</option>
+                            </select>
+                            <div id="ovpn-modo-ajuda" style="font-size:.74rem;color:rgba(88,166,255,.45);margin-top:4px;">
+                                Recria a CA e o servidor da plataforma: quem já usa um .ovpn gerado antes nessa RB perde o acesso.
+                                Para uma RB com OpenVPN em produção, escolha "Nova VPN no servidor que já existe".
+                            </div>
+                        </div>
                         <div class="col-md-6">
                             <label class="form-label text-muted" style="font-size:.82rem">Host MikroTik *</label>
                             <!-- Combobox custom (não <select> nativo): o dropdown de um
@@ -2381,7 +2393,7 @@
                         </div>
 
                         <!-- Avançado (colapsável) -->
-                        <div class="col-12">
+                        <div class="col-12" id="ovpn-avancado-link">
                             <a href="#" style="font-size:.8rem;color:var(--accent-cyan);"
                                onclick="document.getElementById('ovpn-avancado').style.display=document.getElementById('ovpn-avancado').style.display==='none'?'':'none';return false;">
                                <i class="fas fa-cog me-1"></i>Configurações avançadas
@@ -10698,8 +10710,24 @@ function getCsrfToken(){
         if (combo && !combo.contains(ev.target)) ovpnAcessoFechar();
     });
 
+    window.ovpnModoMudou = function() {
+        const anexar = document.getElementById('ovpn-modo').value === 'anexar';
+        document.getElementById('ovpn-modo-ajuda').textContent = anexar
+            ? 'Só adiciona um certificado assinado pela CA do servidor existente e um usuário PPP. CA, servidor, '
+              + 'pool, profile, NAT e firewall ficam como estão; nome de certificado/usuário que já existe é recusado. '
+              + 'Porta: a do servidor existente (se a RB tiver um só, é detectada).'
+            : 'Recria a CA e o servidor da plataforma: quem já usa um .ovpn gerado antes nessa RB perde o acesso. '
+              + 'Para uma RB com OpenVPN em produção, escolha "Nova VPN no servidor que já existe".';
+        document.getElementById('ovpn-avancado-link').style.display = anexar ? 'none' : '';
+        if (anexar) document.getElementById('ovpn-avancado').style.display = 'none';
+        document.getElementById('ovpn-btn-criar').innerHTML = anexar
+            ? '<i class="fas fa-plus me-1"></i>Gerar nova VPN'
+            : '<i class="fas fa-play me-1"></i>Configurar e Gerar .ovpn';
+    };
+
     window.ovpnAbrirModal = function() {
         document.getElementById('ovpn-modal-erro').style.display = 'none';
+        ovpnModoMudou();
         ovpnCarregarAcessos();
         const el = document.getElementById('modalOpenVPN');
         if (el.parentElement !== document.body) document.body.appendChild(el);
@@ -10716,6 +10744,7 @@ function getCsrfToken(){
         const localIp   = document.getElementById('ovpn-local-ip').value.trim();
         const rate      = document.getElementById('ovpn-rate').value.trim();
         const usarProf  = document.getElementById('ovpn-profile-modo').value !== 'proprio';
+        const modo      = document.getElementById('ovpn-modo').value;
         const erroDiv   = document.getElementById('ovpn-modal-erro');
 
         if(!acessoId || !ipPub || !nome) {
@@ -10735,7 +10764,7 @@ function getCsrfToken(){
                 body: JSON.stringify({
                     acesso_id: acessoId, ip_publico: ipPub, porta, nome_vpn: nome,
                     ros_version: rosVer, vpn_pool: pool, vpn_local_ip: localIp, rate_limit: rate,
-                    usar_profile_existente: usarProf,
+                    usar_profile_existente: usarProf, modo,
                 }),
             });
             const d = await r.json();
@@ -10750,7 +10779,7 @@ function getCsrfToken(){
             erroDiv.style.display = '';
         } finally {
             btn.disabled = false;
-            btn.innerHTML = '<i class="fas fa-play me-1"></i>Configurar e Gerar .ovpn';
+            ovpnModoMudou();
         }
     };
 
@@ -10798,6 +10827,7 @@ function getCsrfToken(){
                             <div style="font-weight:600;color:var(--text-light);font-size:.95rem;">
                                 <i class="fas fa-lock me-2" style="color:#3fb950;font-size:.8rem;"></i>${c.nome_vpn}
                                 <span style="margin-left:8px;font-size:.72rem;padding:2px 7px;background:rgba(255,255,255,.06);border-radius:4px;color:rgba(88,166,255,.4);">ROS v${c.ros_version}</span>
+                                ${c.modo==='anexar' ? '<span title="Gerada no servidor OpenVPN que já existia na RB, sem alterá-lo" style="margin-left:6px;font-size:.72rem;padding:2px 7px;background:rgba(63,185,80,.1);border-radius:4px;color:#3fb950;">no servidor existente</span>' : ''}
                             </div>
                             <div style="font-size:.82rem;color:rgba(88,166,255,.4);margin-top:4px;">
                                 <i class="fas fa-server me-1"></i>${c.acesso_tipo||''} <code style="color:var(--accent-cyan)">${c.acesso_host}</code>

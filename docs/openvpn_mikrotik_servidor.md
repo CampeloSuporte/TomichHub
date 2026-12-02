@@ -26,6 +26,35 @@ Modelos: `OpenVPNConfig`, `OpenVPNUsuario`. Testes: `clientes/tests_openvpn_mana
 
 O log da configuração (botão **Logs**) começa com linhas `#` dizendo qual profile foi usado e por quê.
 
+## Nova VPN no servidor que já existe (modo `anexar`)
+
+O fluxo acima **apaga e recria** a CA, o `Servidor-OPEN`, o pool, o profile, o NAT e a regra de
+firewall, e reconfigura o `ovpn-server`. Numa RB com OpenVPN em produção isso derruba todo mundo:
+a CA nova não reconhece os certificados que já estão nos `.ovpn` dos usuários.
+
+No modal, **O que fazer na RB → "Nova VPN no servidor que já existe"** (`OpenVPNConfig.modo =
+'anexar'`, `_anexar_ao_servidor_existente`) só **adiciona** coisas:
+
+1. **Leitura (nada é alterado se alguma barrar):**
+   - escolhe o servidor ativo da porta informada ou, se a RB tiver um só, esse (a porta da config
+     passa a ser a dele). Sem servidor ativo, ou com vários e nenhum na porta informada, recusa;
+   - pega a CA que assinou o certificado do servidor (`/certificate get ... ca`) e confere se ela tem
+     a chave privada na RB. Servidor autoassinado ou CA importada sem chave não servem;
+   - recusa se já existir certificado com o nome da VPN ou secret PPP com o usuário. **Nada é
+     removido**, ao contrário do modo completo, que faz `remove` antes de `add`;
+   - profile PPP: o mais usado pelos secrets `service=ovpn` que já existem. Sem nenhum, `default`,
+     e aí vale o `default-profile` do servidor;
+   - cifra, auth, protocolo (tcp/udp) e modo (ip/ethernet) do `.ovpn` vêm do próprio servidor
+     (`_params_cliente_ovpn`). `remote-cert-tls server` só entra se o certificado do servidor tiver
+     `tls-server`.
+2. **Escrita:** `/certificate add` + `sign ca=<CA existente>`, export para arquivos com nome
+   próprio (`crm-ovpn-<id>*.crt/.key`, apagados depois do download) e `/ppp secret add`.
+
+Usuários adicionais de uma config `anexar` seguem a mesma regra (CA gravada em `ca_nome`, nome
+repetido é recusa). Validado ao vivo, só a parte de leitura, em 02/12/2026: RB4011 7.24.1, que tem
+lista de instâncias, e CCR1016 6.49.23, que tem servidor único. Nas duas a CA `CA` tem chave
+privada e nomes repetidos (`mmarinho`, `vpn.tomich`) foram barrados.
+
 ## Profile PPP: o usuário cai na faixa que a rede já conhece
 
 **Padrão (recomendado):** o usuário OpenVPN entra no **profile de VPN que a RB já usa** — o dos

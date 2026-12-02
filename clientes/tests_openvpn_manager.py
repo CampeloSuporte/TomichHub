@@ -211,3 +211,124 @@ class RotasNoPoolTests(SimpleTestCase):
     def test_comando_recusado_vira_nao_verificado(self):
         with mock.patch.object(om, '_exec', _fake_exec({'/ip route print terse': 'syntax error (line 1 column 30)'})):
             self.assertIsNone(om._rotas_no_pool(None, '192.168.250.128-192.168.250.254', '192.168.250.1'))
+
+
+# ── Modo 'anexar': nova VPN no servidor que já existe na RB ──────────────────
+# Recortes reais: RB4011 7.24.1 (lista de instâncias) e CCR1016 6.49.23.
+
+TERSE_V7 = ('0 name=ovpn-server1 port=61194 mode=ip protocol=tcp netmask=24 '
+            'default-profile=OPEN_VPN certificate=Servidor-OPEN '
+            'require-client-certificate=yes tls-version=any auth=sha1 cipher=aes256-cbc\n')
+PRINT_V6_PLATAFORMA = (
+    '                     enabled: yes\n'
+    '                        port: 61194\n'
+    '                        mode: ip\n'
+    '             default-profile: OPEN_VPN\n'
+    '                 certificate: Servidor-OPEN\n'
+    '  require-client-certificate: yes\n'
+    '                        auth: sha1\n'
+    '                      cipher: aes256\n'
+)
+
+
+class _RBFalsa:
+    """_exec falso que registra os comandos e responde as leituras do anexo."""
+    def __init__(self, certs, secrets_ovpn='', secret_count='0'):
+        self.certs, self.cmds = certs, []
+        self.secrets_ovpn, self.secret_count = secrets_ovpn, secret_count
+
+    def __call__(self, client, cmd, timeout=60):
+        self.cmds.append(cmd)
+        if cmd.startswith(':local c [/certificate find'):
+            nome = cmd.split('name="', 1)[1].split('"', 1)[0]
+            return self.certs.get(nome, 'AUSENTE'), ''
+        if cmd.startswith('/ppp secret print count-only'):
+            return self.secret_count, ''
+        if cmd.startswith(':foreach i in=[/ppp secret find where service=ovpn]'):
+            return self.secrets_ovpn, ''
+        if cmd.startswith('/interface ovpn-server server print terse'):
+            return TERSE_V7, ''
+        return '', ''
+
+
+CERTS_PLATAFORMA = {
+    'Servidor-OPEN': 'CA|true|digital-signature;key-encipherment;tls-server',
+    'CA': '|true|key-cert-sign;crl-sign',
+}
+
+
+class AnexarTests(SimpleTestCase):
+    def test_le_campos_do_servidor_v6_e_v7(self):
+        with mock.patch.object(om, '_exec', _fake_exec({'/interface ovpn-server server print': PRINT_V6_PLATAFORMA})):
+            v6 = om._ler_ovpn_server(None, usa_lista=False)[0]
+        self.assertEqual((v6['cipher'], v6['auth'], v6['protocolo'], v6['profile']),
+                         ('aes256', 'sha1', 'tcp', 'OPEN_VPN'))
+        with mock.patch.object(om, '_exec', _fake_exec({'/interface ovpn-server server print terse': TERSE_V7})):
+            v7 = om._ler_ovpn_server(None, usa_lista=True)[0]
+        self.assertTrue(v7['ativo'])
+        self.assertEqual(om._params_cliente_ovpn(v7)[0],
+                         {'cipher': 'AES-256-CBC', 'auth': 'SHA1', 'proto': 'tcp', 'dev': 'tun'})
+
+    def test_params_seguem_o_servidor(self):
+        p, erro = om._params_cliente_ovpn({'cipher': 'aes128-gcm,aes256-gcm', 'auth': 'sha256,sha512',
+                                           'protocolo': 'udp', 'modo': 'ethernet'})
+        self.assertEqual(erro, '')
+        self.assertEqual(p, {'cipher': 'AES-256-GCM', 'auth': 'SHA256', 'proto': 'udp', 'dev': 'tap'})
+        self.assertIn('não sabe reproduzir', om._params_cliente_ovpn({'cipher': 'xpto', 'auth': 'sha1'})[1])
+
+    def test_escolhe_servidor(self):
+        a = {'ativo': True, 'porta': '1194'}
+        b = {'ativo': True, 'porta': '61194'}
+        self.assertIs(om._escolher_servidor([a], 61194)[0], a)          # único ativo: usa ele
+        self.assertIs(om._escolher_servidor([a, b], 61194)[0], b)       # o da porta
+        self.assertIn('2 servidores', om._escolher_servidor([a, b], 5000)[1])
+        self.assertIn('não tem servidor OpenVPN ativo',
+                      om._escolher_servidor([{'ativo': False, 'porta': '1'}], 1)[1])
+
+    def test_recusa_nome_que_ja_existe_sem_tocar_em_nada(self):
+        rb = _RBFalsa({**CERTS_PLATAFORMA, 'joao': 'CA|true|tls-client'})
+        with mock.patch.object(om, '_exec', rb):
+            _, _, erro = om._preparar_anexo(None, {'certificado': 'Servidor-OPEN'}, 'joao', 'joao')
+        self.assertIn('Já existe um certificado "joao"', erro)
+        rb = _RBFalsa(CERTS_PLATAFORMA, secret_count='1')
+        with mock.patch.object(om, '_exec', rb):
+            _, _, erro = om._preparar_anexo(None, {'certificado': 'Servidor-OPEN'}, 'joao', 'joao')
+        self.assertIn('usuário PPP "joao"', erro)
+
+    def test_recusa_ca_sem_chave_ou_servidor_autoassinado(self):
+        rb = _RBFalsa({'Servidor-OPEN': 'CA|true|tls-server', 'CA': '|false|key-cert-sign'})
+        with mock.patch.object(om, '_exec', rb):
+            self.assertIn('chave privada', om._preparar_anexo(None, {'certificado': 'Servidor-OPEN'}, 'n', 'n')[2])
+        rb = _RBFalsa({'srv': '|true|tls-server'})
+        with mock.patch.object(om, '_exec', rb):
+            self.assertIn('autoassinado', om._preparar_anexo(None, {'certificado': 'srv'}, 'n', 'n')[2])
+
+    def test_anexo_so_adiciona(self):
+        """Nenhum comando remove/altera CA, servidor, pool, profile, NAT,
+        firewall ou secret — só /file remove dos arquivos próprios."""
+        rb = _RBFalsa(CERTS_PLATAFORMA, secrets_ovpn='OPEN_VPN\nOPEN_VPN\nVPN-X')
+        config = mock.Mock(id=7, porta=61194, nome_vpn='novo', vpn_username='novo',
+                           vpn_password='s3nh$', cert_passphrase='pp', cliente_id=1,
+                           ip_publico='1.2.3.4', modo='anexar')
+        with mock.patch.object(om, '_exec', rb), \
+             mock.patch.object(om, 'baixar_certificados', return_value=('CA', 'CERT', 'KEY')), \
+             mock.patch.object(om, '_gravar_ovpn', return_value='openvpn/x.ovpn') as gravar, \
+             mock.patch.object(om.time, 'sleep'):
+            om._anexar_ao_servidor_existente(None, config, usa_lista=True)
+        self.assertEqual(config.status, 'concluido')
+        self.assertEqual((config.ca_nome, config.ppp_profile), ('CA', 'OPEN_VPN'))
+        for cmd in rb.cmds:
+            self.assertFalse(' set ' in cmd or (' remove ' in cmd and not cmd.startswith('/file remove')), cmd)
+            if cmd.startswith('/file remove'):
+                self.assertIn('crm-ovpn-7', cmd)
+        self.assertIn('/certificate sign "novo" ca="CA"', rb.cmds)
+        self.assertIn('/ppp secret add name="novo" password="s3nh\\$" service=ovpn profile="OPEN_VPN"', rb.cmds)
+        self.assertFalse(any(c.startswith(('/ip ', '/interface ovpn-server server add')) for c in rb.cmds))
+        ovpn = gravar.call_args[0][2]
+        self.assertIn('remote 1.2.3.4 61194', ovpn)
+        self.assertIn('remote-cert-tls server', ovpn)
+
+    def test_gerar_ovpn_padrao_nao_mudou(self):
+        ovpn = om.gerar_ovpn('1.2.3.4', 61194, 'A', 'B', 'C')
+        for linha in ('dev tun\n', 'proto tcp\n', 'cipher AES-256-CBC\n', 'auth SHA1\n', 'remote-cert-tls server\n'):
+            self.assertIn(linha, ovpn)
