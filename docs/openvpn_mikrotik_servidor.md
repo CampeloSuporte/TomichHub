@@ -26,6 +26,30 @@ Modelos: `OpenVPNConfig`, `OpenVPNUsuario`. Testes: `clientes/tests_openvpn_mana
 
 O log da configuração (botão **Logs**) começa com linhas `#` dizendo qual profile foi usado e por quê.
 
+## `.ovpn` pronto para importar (usuário/senha embutidos)
+
+Desde 03/12/2026 o `.ovpn` já sai com o nome do perfil e as credenciais do PPP secret, sem
+editar à mão:
+
+```
+setenv FRIENDLY_NAME "SICONECT"
+...
+<auth-user-pass>
+<vpn_username>
+<vpn_password>
+</auth-user-pass>
+```
+
+- `FRIENDLY_NAME` = trecho depois do último ` - ` do nome do cliente ("Open Conect LTDA - SICONECT"
+  → `SICONECT`); sem ` - `, o nome inteiro. Usuário adicional: `<cliente> - <nome do usuário>`.
+- O bloco `<auth-user-pass>` toma o lugar da linha solta `auth-user-pass` (que faria o cliente
+  pedir a senha de novo).
+- Tudo passa por `completar_ovpn` (idempotente) **também no download** — os `.ovpn` gerados antes
+  disso já saem completos, sem reexecutar nada na RB.
+- Usuários adicionais: cada linha da lista "Usuários adicionais" tem o botão **Baixar .ovpn**
+  quando o status fica concluído (com as credenciais daquele usuário).
+- Inline `<auth-user-pass>` exige OpenVPN Connect ou OpenVPN ≥ 2.6.
+
 ## Nova VPN no servidor que já existe (modo `anexar`)
 
 O fluxo acima **apaga e recria** a CA, o `Servidor-OPEN`, o pool, o profile, o NAT e a regra de

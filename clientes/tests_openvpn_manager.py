@@ -328,6 +328,24 @@ class AnexarTests(SimpleTestCase):
         self.assertIn('remote 1.2.3.4 61194', ovpn)
         self.assertIn('remote-cert-tls server', ovpn)
 
+    def test_completar_ovpn_embute_credenciais_e_nome(self):
+        base = om.gerar_ovpn('1.2.3.4', 61194, 'A', 'B', 'C')
+        ovpn = om.completar_ovpn(base, 'vpn.teste', 'senhaTeste123', 'EMPRESA')
+        self.assertTrue(ovpn.startswith('setenv FRIENDLY_NAME "EMPRESA"\n'))
+        self.assertIn('<auth-user-pass>\nvpn.teste\nsenhaTeste123\n</auth-user-pass>\n', ovpn)
+        # a diretiva solta (que pede senha) sai; o bloco inline fica no lugar
+        self.assertNotIn('\nauth-user-pass\n', ovpn)
+        self.assertEqual(ovpn.count('auth-user-pass>'), 2)
+        # idempotente: download de arquivo já completo não duplica nada
+        self.assertEqual(om.completar_ovpn(ovpn, 'outro', 'x', 'OUTRO'), ovpn)
+
+    def test_nome_amigavel_cliente(self):
+        class C:
+            nome_empresa = 'Provedor Exemplo LTDA - EXEMPLONET'
+        self.assertEqual(om.nome_amigavel_cliente(C), 'EXEMPLONET')
+        C.nome_empresa = 'Friends Telecom'
+        self.assertEqual(om.nome_amigavel_cliente(C), 'Friends Telecom')
+
     def test_gerar_ovpn_padrao_nao_mudou(self):
         ovpn = om.gerar_ovpn('1.2.3.4', 61194, 'A', 'B', 'C')
         for linha in ('dev tun\n', 'proto tcp\n', 'cipher AES-256-CBC\n', 'auth SHA1\n', 'remote-cert-tls server\n'):
