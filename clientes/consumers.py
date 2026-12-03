@@ -961,8 +961,16 @@ class SSHConsumer(ThreadedDispatchMixin, WebsocketConsumer):
                     return
                 protocolo_extra = extra.protocolo.lower()
             # No protocolo extra, SSH/Telnet foi escolhido no cadastro; no
-            # padrão continua deduzido pela porta, como sempre foi.
-            protocol      = protocolo_extra or self.detect_protocol(acesso.porta)
+            # padrão continua deduzido pela porta — exceto quando o cadastro
+            # diz SSH: porta < 1024 fora a 22 (ex.: 222) virava Telnet e o
+            # OpenSSH respondia "Protocol mismatch". Cadastro "Telnet" segue
+            # a porta: há hosts marcados Telnet na 22/22002 que são SSH.
+            if protocolo_extra:
+                protocol = protocolo_extra
+            elif (acesso.protocolo or '').upper() == 'SSH':
+                protocol = 'ssh'
+            else:
+                protocol = self.detect_protocol(acesso.porta)
             self.protocol = protocol
 
             self._sessao_auditoria = AcessoSessao.objects.create(

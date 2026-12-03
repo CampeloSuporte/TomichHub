@@ -255,6 +255,16 @@ de parsing de output e envio de comandos.
 | Telnet    | `telnetlib`                |
 | SSH via Proxy | Paramiko + tunnel      |
 
+### SSH ou Telnet: cadastro "SSH" manda — Corrigido em 2026-12-03
+
+Sem protocolo extra, o terminal deduz o protocolo pela porta (`detect_protocol`: 22 e
+2222/8022/9022/10022 = SSH; 23/2323/9023 = Telnet; resto < 1024 = Telnet, ≥ 1024 = SSH).
+Um SSH na porta **222** (VTX FIBRA, 5 hosts) virava Telnet e o OpenSSH respondia
+`Protocol mismatch` → "Erro na autenticação Telnet: telnet connection closed".
+Agora, se `Acesso.protocolo` é **SSH**, o terminal usa SSH em qualquer porta. Cadastro
+**Telnet** continua seguindo a porta: em 03/12/2026 havia 6 hosts marcados Telnet na
+22/22002 que respondem `SSH-2.0` (cadastro errado que hoje funciona por causa da porta).
+
 ### Telnet: eco negociado com o equipamento — Corrigido em 2026-12-03
 
 O `telnetlib` sem callback recusa toda opção que o equipamento anuncia (`DONT ECHO`,
