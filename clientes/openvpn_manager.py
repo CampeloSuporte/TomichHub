@@ -1153,11 +1153,16 @@ def atualizar_route_gateway(config_id, aplicar=False):
             novo = _profile_na_faixa(client, profile, gw)
             nomes = [config.vpn_username] + list(config.usuarios.values_list('username', flat=True))
             for nome in nomes:
-                out, err = _exec(client, f'/ppp secret set [find name={_q(nome)} and service=ovpn] '
+                # Por nome só: o secret pode estar como service=any (Conecta ISP),
+                # e o `set` num find vazio não dá erro — confere depois.
+                out, err = _exec(client, f'/ppp secret set [find name={_q(nome)}] '
                                          f'profile={_q(novo)}', timeout=30)
                 erro = _erro_mikrotik(out) or _erro_mikrotik(err)
                 if erro:
                     raise RuntimeError(f'secret {nome}: {erro}')
+                out, _ = _exec(client, f':put [/ppp secret get [find name={_q(nome)}] profile]', timeout=20)
+                if out.strip().splitlines()[-1:] != [novo]:
+                    raise RuntimeError(f'secret {nome} não ficou no profile {novo} ({out.strip()[:80]})')
             config.ppp_profile = novo
             config.logs = (config.logs or '') + (
                 f'\n# {time.strftime("%d/%m/%Y %H:%M")}: profile "{novo}" (cópia de "{profile}" com '
