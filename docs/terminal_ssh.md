@@ -255,6 +255,19 @@ de parsing de output e envio de comandos.
 | Telnet    | `telnetlib`                |
 | SSH via Proxy | Paramiko + tunnel      |
 
+### Telnet: eco negociado com o equipamento — Corrigido em 2026-12-03
+
+O `telnetlib` sem callback recusa toda opção que o equipamento anuncia (`DONT ECHO`,
+`DONT SGA`). A OLT ZTE C320 (e outros que fazem o eco do lado do servidor) manda
+`WILL ECHO` + `WILL SGA` e, recusada, **para de ecoar**: o usuário digita e nada aparece,
+e os comandos chegam picados (`%Error 20200`, `Ambiguous command: "d"`).
+
+Todo Telnet do terminal (direto, por VPN com origem fixa e via proxy) abre por
+`_telnet_abrir()` em `clientes/consumers.py`, que registra `_telnet_negociar_opcoes`:
+aceita `ECHO` e `SGA` do equipamento (`DO`), responde `WILL SGA` a `DO SGA` e recusa o resto
+(NAWS, TTYPE, TSPEED). Não abrir `telnetlib.Telnet(host, porta)` direto no terminal.
+Validado ao vivo na OLT ZTE C320 da NET PLAY (acesso 9675, `45.180.38.32:2323`).
+
 ---
 
 ## Autenticação e Auditoria — Adicionado em 2026-07-20

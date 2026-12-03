@@ -28,6 +28,36 @@ from usuario import perms as _perms
 
 logger = logging.getLogger(__name__)
 
+
+def _telnet_negociar_opcoes(sock, cmd, opt):
+    """Negociação Telnet do terminal interativo.
+
+    O telnetlib, sem callback, recusa tudo (DONT ECHO / DONT SGA). Equipamentos
+    como a OLT ZTE C320 anunciam WILL ECHO + WILL SGA e, recusados, param de
+    ecoar: o usuário digita e nada aparece no terminal. Aceita o eco e o
+    suppress-go-ahead do equipamento (modo caractere, como um cliente telnet
+    comum) e recusa o resto (NAWS, TTYPE, TSPEED...).
+    """
+    from telnetlib import IAC, DO, DONT, WILL, WONT, ECHO, SGA
+    if cmd == WILL:
+        sock.sendall(IAC + (DO if opt in (ECHO, SGA) else DONT) + opt)
+    elif cmd == DO:
+        sock.sendall(IAC + (WILL if opt == SGA else WONT) + opt)
+
+
+def _telnet_abrir(host, porta, timeout=10, source_address=None):
+    """Abre o Telnet do terminal já com a negociação de eco aceita."""
+    t = telnetlib.Telnet()
+    t.set_option_negotiation_callback(_telnet_negociar_opcoes)
+    if source_address:
+        # telnetlib não aceita origem: abre o socket e entrega pronto
+        t.host, t.port, t.timeout = host, int(porta), timeout
+        t.sock = socket.create_connection((host, int(porta)), timeout=timeout,
+                                          source_address=source_address)
+    else:
+        t.open(host, int(porta), timeout)
+    return t
+
 # Remove sequências ANSI (CSI, OSC, seleção de charset, etc.) do output do
 # equipamento antes de gravar no transcript de auditoria — sem isso o texto
 # fica ilegível (cores, posicionamento de cursor). Não é um emulador de
@@ -1788,7 +1818,7 @@ class SSHConsumer(ThreadedDispatchMixin, WebsocketConsumer):
             self.send_json({'type': 'info', 'message': f'⚡ Telnet via proxy {proxy.nome}...'})
 
             local_port         = self._criar_tunel_paramiko(proxy, acesso.host, int(acesso.porta))
-            self.telnet_client = telnetlib.Telnet('127.0.0.1', local_port, timeout=10)
+            self.telnet_client = _telnet_abrir('127.0.0.1', local_port, timeout=10)
 
             self.send_json({'type': 'info', 'message': 'Autenticando Telnet...'})
             self.authenticate_telnet(acesso.usuario, acesso.senha)
@@ -1932,15 +1962,9 @@ class SSHConsumer(ThreadedDispatchMixin, WebsocketConsumer):
     def connect_telnet(self, acesso):
         try:
             origem_vpn = getattr(self, '_origem_vpn', None)
-            if origem_vpn:
-                # telnetlib não aceita origem: abre o socket e entrega pronto
-                self.telnet_client = telnetlib.Telnet()
-                self.telnet_client.host, self.telnet_client.port = acesso.host, int(acesso.porta)
-                self.telnet_client.timeout = 10
-                self.telnet_client.sock = socket.create_connection(
-                    (acesso.host, int(acesso.porta)), timeout=10, source_address=(origem_vpn, 0))
-            else:
-                self.telnet_client = telnetlib.Telnet(acesso.host, int(acesso.porta), timeout=10)
+            self.telnet_client = _telnet_abrir(
+                acesso.host, acesso.porta, timeout=10,
+                source_address=(origem_vpn, 0) if origem_vpn else None)
             self.send_json({'type': 'info', 'message': f'Conectando Telnet a {acesso.host}:{acesso.porta}...'})
             self.authenticate_telnet(acesso.usuario, acesso.senha)
             self.send_json({'type': 'connected', 'message': f'✓ Conectado Telnet a {acesso.host}:{acesso.porta}'})
