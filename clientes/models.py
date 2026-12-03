@@ -1159,6 +1159,11 @@ class OpenVPNConfig(models.Model):
     ovpn_proto      = models.CharField(max_length=5, blank=True)
     ovpn_dev        = models.CharField(max_length=5, blank=True)
     ovpn_remote_cert_tls = models.BooleanField(default=True)
+    # IP dentro da faixa do cliente usado como route-gateway no .ovpn quando o
+    # local-address do profile PPP fica fora dela (ex.: VTX, local 10.255.255.255
+    # com pool 10.35.2.x/24): sem isso o cliente recusa as rotas e nada da rede
+    # interna responde. Vazio = o route-gateway que a RB manda já serve.
+    ovpn_route_gateway = models.CharField(max_length=45, blank=True)
     ovpn_path       = models.CharField(max_length=500, blank=True)
     status          = models.CharField(max_length=20, choices=STATUS,
                                        default='configurando')

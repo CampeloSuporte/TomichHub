@@ -350,6 +350,24 @@ class AnexarTests(SimpleTestCase):
         antigo = 'client\nremote 168.181.144.0: 61194\nauth-user-pass\n'
         self.assertIn('remote 168.181.144.0 61194\n', om.completar_ovpn(antigo, 'u', 'p', 'X'))
 
+    def test_route_gateway_local_fora_da_faixa(self):
+        # VTX: PROFILE-VPN local 10.255.255.255, pool 10.35.2.10-15, netmask 24
+        self.assertEqual(om.calcular_route_gateway('10.255.255.255', '10.35.2.10-10.35.2.15', '24'),
+                         '10.35.2.1')
+        # local dentro da faixa: o gateway da RB serve
+        self.assertEqual(om.calcular_route_gateway('192.168.250.1', '192.168.250.128-192.168.250.254', '24'), '')
+        # .1 ocupado pelo pool: usa o penúltimo
+        self.assertEqual(om.calcular_route_gateway('10.0.0.1', '10.9.9.1-10.9.9.100', '24'), '10.9.9.254')
+        self.assertEqual(om.calcular_route_gateway('', '', '24'), '')
+
+    def test_completar_ovpn_route_gateway(self):
+        base = om.gerar_ovpn('1.2.3.4', 61194, 'A', 'B', 'C')
+        ovpn = om.completar_ovpn(base, 'u', 'p', 'X', '10.35.2.1')
+        self.assertIn('pull\n# gateway dentro da faixa do cliente (o da RB fica fora dela)\n'
+                      'pull-filter ignore "route-gateway"\nroute-gateway 10.35.2.1\n', ovpn)
+        self.assertEqual(om.completar_ovpn(ovpn, 'u', 'p', 'X', '10.35.2.1'), ovpn)
+        self.assertNotIn('route-gateway', om.completar_ovpn(base, 'u', 'p', 'X', ''))
+
     def test_nome_amigavel_cliente(self):
         class C:
             nome_empresa = 'Provedor Exemplo LTDA - EXEMPLONET'
