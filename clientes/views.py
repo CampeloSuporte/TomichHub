@@ -9996,7 +9996,8 @@ def openvpn_criar(request, cliente_id):
     try:
         body       = json.loads(request.body)
         acesso_id  = body.get('acesso_id')
-        ip_publico = body.get('ip_publico', '').strip()
+        from .openvpn_manager import limpar_ip_publico
+        ip_publico = limpar_ip_publico(body.get('ip_publico', ''))
         porta      = int(body.get('porta', 61194))
         nome_vpn   = body.get('nome_vpn', '').strip()
         ros_ver    = body.get('ros_version', '7')
