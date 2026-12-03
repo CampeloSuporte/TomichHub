@@ -1144,36 +1144,44 @@ def atualizar_route_gateway(config_id, aplicar=False):
         client.connect(hostname=host, port=porta, username=acesso.usuario, password=acesso.senha,
                        timeout=30, look_for_keys=False, allow_agent=False, banner_timeout=30)
         usa_lista = config.ros_version == '7' and _ovpn_server_suporta_lista(client)
-        profile = config.ppp_profile or 'default'
-        gw = _detectar_route_gateway(client, profile, config.porta, usa_lista)
+        # Vale o profile que os secrets têm na RB, não o gravado no CRM.
+        nomes = [config.vpn_username] + list(config.usuarios.values_list('username', flat=True))
+
+        def profile_do_secret(nome):
+            out, _ = _exec(client, f':put [/ppp secret get [find name={_q(nome)}] profile]', timeout=20)
+            linha = (out.strip().splitlines() or [''])[-1].strip()
+            return '' if _erro_mikrotik(linha) else linha
+
+        atuais = {n: profile_do_secret(n) for n in nomes}
+        real = atuais[config.vpn_username] or config.ppp_profile or 'default'
+        base = real[:-len('-OVPN')] if real.endswith('-OVPN') else real
+        novo = _nome_profile_ovpn(base)
+        gw = _detectar_route_gateway(client, base, config.porta, usa_lista)
+        pendentes = [n for n, p in atuais.items() if p and p != novo] if gw else []
         mudou = False
-        if gw and aplicar:
+        if pendentes and aplicar:
             if config.modo == 'anexar':
                 raise RuntimeError('modo anexar: o servidor e o profile são do cliente, ajuste manual')
-            novo = _profile_na_faixa(client, profile, gw)
-            nomes = [config.vpn_username] + list(config.usuarios.values_list('username', flat=True))
-            for nome in nomes:
-                # Por nome só: o secret pode estar como service=any (Conecta ISP),
-                # e o `set` num find vazio não dá erro — confere depois.
-                out, err = _exec(client, f'/ppp secret set [find name={_q(nome)}] '
-                                         f'profile={_q(novo)}', timeout=30)
+            _profile_na_faixa(client, base, gw)
+            for nome in pendentes:
+                # Por nome só: o secret pode estar como service=any (Conecta ISP);
+                # `set` num find vazio não dá erro, então confere depois.
+                out, err = _exec(client, f'/ppp secret set [find name={_q(nome)}] profile={_q(novo)}',
+                                 timeout=30)
                 erro = _erro_mikrotik(out) or _erro_mikrotik(err)
                 if erro:
                     raise RuntimeError(f'secret {nome}: {erro}')
-                out, _ = _exec(client, f':put [/ppp secret get [find name={_q(nome)}] profile]', timeout=20)
-                if out.strip().splitlines()[-1:] != [novo]:
-                    raise RuntimeError(f'secret {nome} não ficou no profile {novo} ({out.strip()[:80]})')
-            config.ppp_profile = novo
+                if profile_do_secret(nome) != novo:
+                    raise RuntimeError(f'secret {nome} não ficou no profile {novo}')
             config.logs = (config.logs or '') + (
-                f'\n# {time.strftime("%d/%m/%Y %H:%M")}: profile "{novo}" (cópia de "{profile}" com '
-                f'local-address {gw}) para {", ".join(nomes)} — o local-address antigo ficava fora '
-                f'da faixa do cliente.\n')
-            config.save(update_fields=['ppp_profile', 'logs'])
-            gw = _detectar_route_gateway(client, novo, config.porta, usa_lista)
-            mudou = True
-        config.ovpn_route_gateway = gw
-        config.save(update_fields=['ovpn_route_gateway'])
-        return gw, mudou
+                f'\n# {time.strftime("%d/%m/%Y %H:%M")}: profile "{novo}" (cópia de "{base}" com '
+                f'local-address {gw}) para {", ".join(pendentes)} — o local-address antigo ficava '
+                f'fora da faixa do cliente.\n')
+            mudou, pendentes = True, []
+        config.ppp_profile = novo if (gw and not pendentes) else real
+        config.ovpn_route_gateway = gw if pendentes else ''
+        config.save(update_fields=['ppp_profile', 'ovpn_route_gateway', 'logs'])
+        return config.ovpn_route_gateway, mudou
     finally:
         if client:
             client.close()
