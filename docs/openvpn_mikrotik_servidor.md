@@ -125,6 +125,35 @@ A varredura das demais RBs mostrou o mesmo padrão: o NAT do próprio cliente se
 destino interno (`!SEM-NAT-IPS-PUBLICOS`, `!PRIVADO`…), e o `NAT_OpenVPN` nunca teve. O 192.168.250.x
 também já aparecia na rede de alguns clientes (rotas OSPF, uma "VPN LOJA" com o mesmo /25).
 
+## Conecta mas não acessa a rede interna: route-gateway fora da faixa
+
+O ovpn-server do RouterOS manda ao cliente `topology subnet`, `ifconfig <IP do pool> <netmask do
+servidor>` e `route-gateway <local-address do profile PPP>`. Quando o local-address não cai na
+sub-rede do IP do cliente, o cliente recusa o gateway (Linux: `Nexthop has invalid gateway`;
+Windows: "route gateway is not reachable"). Aí as rotas do `redirect-gateway def1` não entram:
+o túnel sobe, mas o tráfego para a rede interna sai pela internet local do técnico. Da RB o
+ping funciona, pelo túnel não.
+
+**Achado real (VTX, 03/12/2026):** profile `PROFILE-VPN` com local `10.255.255.255` e pool `VPN`
+`10.35.2.10-15` (netmask 24). PUSH_REPLY: `route-gateway 10.255.255.255, ifconfig 10.35.2.14
+255.255.255.0`. Com a rota entrando pelo túnel, `172.16.200.132` respondeu 4/4.
+
+**Correção:** `calcular_route_gateway` escolhe um IP da sub-rede do cliente fora do pool (`.1`,
+senão o penúltimo) e grava em `OpenVPNConfig.ovpn_route_gateway`. O `.ovpn` passa a ter:
+
+```
+pull-filter ignore "route-gateway"
+route-gateway 10.35.2.1
+```
+
+O valor é calculado ao gerar (modos completo e anexar) e aplicado também no download. Para VPNs
+já geradas, `python manage.py openvpn_route_gateway [--id N]` confere a RB (só leitura) e grava o
+campo, sem reexecutar.
+
+Para reproduzir: `openvpn --config x.ovpn --ifconfig-noexec --route-noexec --pull-filter ignore
+redirect-gateway` mostra o PUSH_REPLY sem mexer nas rotas do servidor. `/ip route check` na
+RB é interativo e prende a sessão SSH, então não use.
+
 ## Servidor OpenVPN que já existe na RB
 
 No RouterOS v6 (e na maioria dos v7) só existe **um** `ovpn-server`, e o `set` da plataforma trocava
@@ -167,6 +196,7 @@ RB já gerada sem reexecutar, mova os secrets para o profile de VPN do cliente:
 
 | Sintoma | Onde olhar |
 |---|---|
+| Conecta, mas nada da rede interna responde (da RB pinga) | PUSH_REPLY: `route-gateway` fora da faixa do `ifconfig`, ver seção acima |
 | Conecta, mas algumas redes não respondem | `/ppp active print where service=ovpn`: o endereço está na mesma faixa do L2TP? Se estiver em `192.168.250.x`, é o caso acima |
 | Erro "servidor OpenVPN próprio ativo" | a RB já tem OpenVPN do cliente; combine com ele antes (o v6 só tem um servidor) |
 | Erro "pool se sobrepõe a rotas" | a faixa já existe na rede do cliente — escolha outro pool nas Configurações avançadas |

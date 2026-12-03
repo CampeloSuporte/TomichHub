@@ -343,6 +343,7 @@ def _campos_ovpn_server(kv):
         'exige_cert':  kv.get('require-client-certificate', 'yes') != 'no',
         'protocolo':   kv.get('protocol', 'tcp') or 'tcp',   # v6 não tem: só TCP
         'modo':        kv.get('mode', 'ip') or 'ip',
+        'netmask':     kv.get('netmask', '') or '24',
     }
 
 
@@ -687,7 +688,7 @@ def nome_amigavel_cliente(cliente):
     return nome
 
 
-def completar_ovpn(conteudo, username='', password='', friendly_name=''):
+def completar_ovpn(conteudo, username='', password='', friendly_name='', route_gateway=''):
     """Embute no .ovpn o nome do perfil e o usuário/senha do PPP secret, para
     o arquivo importar e conectar sem digitar nada (antes o técnico editava
     cada .ovpn baixado à mão). Idempotente: arquivo que já tem o bloco
@@ -698,6 +699,17 @@ def completar_ovpn(conteudo, username='', password='', friendly_name=''):
         nome = friendly_name.replace('"', '').replace('\n', ' ').strip()
         if nome:
             texto = f'setenv FRIENDLY_NAME "{nome}"\n' + texto
+    if route_gateway and 'pull-filter ignore "route-gateway"' not in texto:
+        # O route-gateway que a RB manda é o local-address do profile PPP; fora
+        # da faixa do cliente, o Windows recusa as rotas e o tráfego para a rede
+        # interna sai pela internet local (ver calcular_route_gateway).
+        extra = ('# gateway dentro da faixa do cliente (o da RB fica fora dela)\n'
+                 'pull-filter ignore "route-gateway"\n'
+                 f'route-gateway {route_gateway}\n')
+        if '\npull\n' in texto:
+            texto = texto.replace('\npull\n', '\npull\n' + extra, 1)
+        else:
+            texto = texto.replace('\n<ca>', '\n' + extra + '<ca>', 1)
     if username and password and '<auth-user-pass>' not in texto:
         bloco = f'<auth-user-pass>\n{username}\n{password}\n</auth-user-pass>\n'
         linhas = texto.split('\n')
@@ -715,7 +727,8 @@ def completar_ovpn(conteudo, username='', password='', friendly_name=''):
 def ovpn_completo_config(config, conteudo):
     """.ovpn da VPN principal com o nome do cliente e o vpn_username/senha."""
     return completar_ovpn(conteudo, config.vpn_username, config.vpn_password,
-                          nome_amigavel_cliente(config.cliente))
+                          nome_amigavel_cliente(config.cliente),
+                          getattr(config, 'ovpn_route_gateway', '') or '')
 
 
 def ovpn_completo_usuario(usuario, conteudo):
@@ -723,7 +736,87 @@ def ovpn_completo_usuario(usuario, conteudo):
     cliente + o do usuário, para distinguir quando há vários no mesmo PC."""
     base = nome_amigavel_cliente(usuario.config.cliente)
     nome = f'{base} - {usuario.nome}' if base else usuario.nome
-    return completar_ovpn(conteudo, usuario.username, usuario.password, nome)
+    return completar_ovpn(conteudo, usuario.username, usuario.password, nome,
+                          getattr(usuario.config, 'ovpn_route_gateway', '') or '')
+
+
+def calcular_route_gateway(local, pool_ranges, netmask):
+    """route-gateway para o .ovpn, ou '' quando o da RB já serve.
+
+    O ovpn-server do RouterOS manda `topology subnet`, `ifconfig <IP do pool>
+    <netmask do servidor>` e `route-gateway <local-address do profile>`. Se o
+    local-address não cai na mesma sub-rede do IP do cliente, o cliente não
+    aceita o gateway ("Nexthop has invalid gateway" / Windows "route gateway
+    is not reachable") e as rotas do redirect-gateway não entram: conecta,
+    mas nada da rede interna responde. Achado real: VTX (03/12/2026), profile
+    PROFILE-VPN com local 10.255.255.255 e pool 10.35.2.10-15 (/24).
+
+    Qualquer IP da sub-rede serve de próximo salto (o pacote entra no túnel
+    do mesmo jeito); prefere-se um fora do pool para não coincidir com o do
+    próprio cliente."""
+    try:
+        redes = _pool_redes(pool_ranges)
+        bits = int(str(netmask).strip() or 24)
+        if not redes:
+            return ''
+        sub = ipaddress.ip_network(f'{redes[0].network_address}/{bits}', strict=False)
+        if local and ipaddress.ip_address(local.split('/')[0]) in sub:
+            return ''
+    except ValueError:
+        return ''
+    if sub.num_addresses < 4:
+        return ''
+
+    def no_pool(ip):
+        return any(ip in r for r in redes)
+
+    candidatos = [sub.network_address + 1, sub.broadcast_address - 1]
+    for ip in candidatos:
+        if not no_pool(ip):
+            return str(ip)
+    for i, ip in enumerate(sub.hosts()):
+        if i > 4096:
+            break
+        if not no_pool(ip):
+            return str(ip)
+    return str(candidatos[0])
+
+
+def _detectar_route_gateway(client, profile, porta, usa_lista):
+    """Lê na RB (só leitura) o local-address e o pool do profile PPP e o
+    netmask do ovpn-server e devolve calcular_route_gateway(...)."""
+    out, _ = _exec(client, f':put ([/ppp profile get [find name={_q(profile)}] local-address] . "|" . '
+                           f'[/ppp profile get [find name={_q(profile)}] remote-address])', timeout=20)
+    local, _, remoto = out.strip().splitlines()[-1].partition('|') if out.strip() else ('', '', '')
+    local, remoto = local.strip(), remoto.strip()
+    if not remoto:
+        return ''
+    try:
+        ipaddress.ip_address(remoto)
+        ranges = remoto
+    except ValueError:
+        out, _ = _exec(client, f':put [/ip pool get [find name={_q(remoto)}] ranges]', timeout=20)
+        ranges = out.strip().splitlines()[-1].strip() if out.strip() else ''
+        if _erro_mikrotik(ranges):
+            return ''
+    instancias = _ler_ovpn_server(client, usa_lista)
+    srv = next((i for i in instancias if str(i.get('porta')) == str(porta)), None) or \
+        (instancias[0] if instancias else {})
+    return calcular_route_gateway(local, ranges.replace(';', ','), srv.get('netmask', '24'))
+
+
+def _gravar_route_gateway(client, config, usa_lista, logs):
+    """Calcula e guarda config.ovpn_route_gateway; falha aqui nunca derruba a VPN."""
+    try:
+        gw = _detectar_route_gateway(client, config.ppp_profile or 'default', config.porta, usa_lista)
+    except Exception as exc:
+        logs.append(f'# Aviso: não deu para conferir o route-gateway do profile ({exc}).\n')
+        return
+    config.ovpn_route_gateway = gw
+    config.save(update_fields=['ovpn_route_gateway'])
+    if gw:
+        logs.append(f'# local-address do profile fora da faixa do cliente: o .ovpn usa '
+                    f'route-gateway {gw} (senão as rotas não entram no cliente).\n')
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -964,6 +1057,7 @@ def _anexar_ao_servidor_existente(client, config, usa_lista):
         _falhar(config, logs, str(exc))
         return
 
+    _gravar_route_gateway(client, config, usa_lista, logs)
     config.logs      = '\n'.join(logs)
     config.ovpn_path = _gravar_ovpn(config.cliente_id, f'{config.nome_vpn}_{config.id}.ovpn',
                                     ovpn_completo_config(config, _ovpn_da_config(config, ca_pem, cert_pem, key_pem)))
@@ -975,6 +1069,52 @@ def _anexar_ao_servidor_existente(client, config, usa_lista):
 # ─────────────────────────────────────────────────────────────────────────────
 # Tarefa principal — chamada em thread separada
 # ─────────────────────────────────────────────────────────────────────────────
+
+def atualizar_route_gateway(config_id):
+    """Confere na RB (só leitura) e grava `ovpn_route_gateway` de uma VPN já
+    gerada — o download passa a sair corrigido, sem reexecutar (reexecutar no
+    modo completo recria a CA e invalida os .ovpn já entregues). Devolve o
+    gateway ('' = não precisa)."""
+    from .models import OpenVPNConfig
+    from .views import is_private_ip, vpn_cobre_ip, criar_ssh_tunnel
+
+    config = OpenVPNConfig.objects.select_related('acesso', 'cliente').get(id=config_id)
+    acesso = config.acesso
+    if not acesso:
+        raise RuntimeError('VPN sem acesso (RB) vinculado')
+    host, porta, ssh_tunnel, client = acesso.host, acesso.porta or 22, None, None
+    try:
+        if is_private_ip(acesso.host):
+            tunel_vpn = vpn_cobre_ip(acesso.cliente, acesso.host, acesso)
+            if tunel_vpn:
+                from . import vpn_rota
+                host, porta = vpn_rota.endpoint_local(tunel_vpn, acesso.host, porta)
+            else:
+                proxy = tunel_host.proxy_para(acesso.cliente, acesso.host, acesso)
+                if proxy:
+                    ssh_tunnel = criar_ssh_tunnel(
+                        {'host': proxy.host, 'porta': proxy.porta,
+                         'usuario': proxy.usuario, 'senha': proxy.senha},
+                        acesso.host, porta)
+                    host, porta = ssh_tunnel['local_host'], ssh_tunnel['local_port']
+        client = paramiko.SSHClient()
+        client.set_missing_host_key_policy(paramiko.AutoAddPolicy())
+        client.connect(hostname=host, port=porta, username=acesso.usuario, password=acesso.senha,
+                       timeout=30, look_for_keys=False, allow_agent=False, banner_timeout=30)
+        usa_lista = config.ros_version == '7' and _ovpn_server_suporta_lista(client)
+        gw = _detectar_route_gateway(client, config.ppp_profile or 'default', config.porta, usa_lista)
+        config.ovpn_route_gateway = gw
+        config.save(update_fields=['ovpn_route_gateway'])
+        return gw
+    finally:
+        if client:
+            client.close()
+        if ssh_tunnel:
+            try:
+                ssh_tunnel.get('ssh_client').close()
+            except Exception:
+                pass
+
 
 def _falhar(config, logs, msg):
     config.logs     = '\n'.join(logs)
@@ -1159,6 +1299,8 @@ def executar_config_openvpn(config_id):
         # ── Gerar .ovpn ───────────────────────────────────────────────────
         # Descriptografa a chave privada antes de embutir no .ovpn
         key_pem = _descriptografar_chave(key_pem, cfg['cert_passphrase'])
+        _gravar_route_gateway(client, config, usa_lista, logs)
+        config.logs = '\n'.join(logs)
         ovpn_content = ovpn_completo_config(config, gerar_ovpn(
             config.ip_publico, config.porta,
             ca_pem, cert_pem, key_pem
