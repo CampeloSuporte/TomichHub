@@ -93,7 +93,7 @@ def _cmds_base(cfg):
     cliente já roteia e trata no NAT.
     """
     nome       = cfg['nome_vpn']
-    ip_pub     = cfg['ip_publico']
+    ip_pub     = limpar_ip_publico(cfg['ip_publico'])
     porta      = cfg['porta']
     pool       = cfg['vpn_pool']
     local_ip   = cfg['vpn_local_ip']
@@ -631,7 +631,7 @@ def gerar_ovpn(ip_pub, porta, ca_pem, cert_pem, key_pem, passphrase='',
         f"client\n"
         f"dev {dev}\n"
         f"proto {proto}\n"
-        f"remote {ip_pub} {porta}\n"
+        f"remote {limpar_ip_publico(ip_pub)} {porta}\n"
         f"nobind\n"
         f"user nobody\n"
         f"group nogroup\n"
@@ -655,6 +655,27 @@ def gerar_ovpn(ip_pub, porta, ca_pem, cert_pem, key_pem, passphrase='',
     )
 
 
+def limpar_ip_publico(valor):
+    """IP/host do `remote` como o técnico às vezes cola no formulário:
+    "168.181.144.0:" (VTX, 03/12/2026), "1.2.3.4:61194", "http://1.2.3.4/",
+    "[2001:db8::1]:443". Devolve só o host — com o ":" no fim o OpenVPN não
+    resolve o endereço e o .ovpn não conecta."""
+    v = (valor or '').strip()
+    v = re.sub(r'^[a-z]+://', '', v, flags=re.I).split('/', 1)[0].strip()
+    if v.startswith('['):                      # [IPv6]:porta
+        return v[1:].split(']', 1)[0].strip()
+    if v.count(':') == 1:                      # IPv4/host com ":" ou ":porta"
+        v = v.split(':', 1)[0]
+    return v.strip().rstrip(':')
+
+
+def _corrigir_remote(texto):
+    """Linha `remote` de .ovpn já gravado com o host sujo (ver limpar_ip_publico)."""
+    def troca(m):
+        return f'{m.group(1)}{limpar_ip_publico(m.group(2))}{m.group(3)}'
+    return re.sub(r'^(remote[ \t]+)(\S+)([ \t]+\d+[ \t]*)$', troca, texto, flags=re.M)
+
+
 def nome_amigavel_cliente(cliente):
     """Nome que o OpenVPN Connect mostra no perfil (setenv FRIENDLY_NAME).
     "Open Conect LTDA - SICONECT" → "SICONECT": o trecho depois do último
@@ -672,7 +693,7 @@ def completar_ovpn(conteudo, username='', password='', friendly_name=''):
     cada .ovpn baixado à mão). Idempotente: arquivo que já tem o bloco
     <auth-user-pass> ou o FRIENDLY_NAME não é mexido de novo. Serve também
     para os .ovpn gravados antes disso — o download passa por aqui."""
-    texto = conteudo.replace('\r\n', '\n')
+    texto = _corrigir_remote(conteudo.replace('\r\n', '\n'))
     if friendly_name and 'FRIENDLY_NAME' not in texto:
         nome = friendly_name.replace('"', '').replace('\n', ' ').strip()
         if nome:

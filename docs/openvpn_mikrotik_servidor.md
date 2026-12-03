@@ -49,6 +49,9 @@ setenv FRIENDLY_NAME "SICONECT"
 - Usuários adicionais: cada linha da lista "Usuários adicionais" tem o botão **Baixar .ovpn**
   quando o status fica concluído (com as credenciais daquele usuário).
 - Inline `<auth-user-pass>` exige OpenVPN Connect ou OpenVPN ≥ 2.6.
+- O IP público passa por `limpar_ip_publico` ao criar e ao gerar: `"1.2.3.4:"`, `"1.2.3.4:61194"`,
+  `"http://1.2.3.4/"` viram `1.2.3.4`. No download, a linha `remote` de arquivo antigo também é
+  limpa. Achado real: VTX, 03/12/2026, `remote 168.181.144.0: 61194` não conectava.
 
 ## Nova VPN no servidor que já existe (modo `anexar`)
 

@@ -339,6 +339,17 @@ class AnexarTests(SimpleTestCase):
         # idempotente: download de arquivo já completo não duplica nada
         self.assertEqual(om.completar_ovpn(ovpn, 'outro', 'x', 'OUTRO'), ovpn)
 
+    def test_limpar_ip_publico(self):
+        for sujo, limpo in [('168.181.144.0:', '168.181.144.0'), (' 1.2.3.4:61194 ', '1.2.3.4'),
+                            ('http://1.2.3.4/', '1.2.3.4'), ('vpn.exemplo.com', 'vpn.exemplo.com'),
+                            ('[2001:db8::1]:443', '2001:db8::1'), ('2001:db8::1', '2001:db8::1')]:
+            self.assertEqual(om.limpar_ip_publico(sujo), limpo)
+        self.assertIn('remote 168.181.144.0 61194\n', om.gerar_ovpn('168.181.144.0:', 61194, 'A', 'B', 'C'))
+
+    def test_download_corrige_remote_de_arquivo_antigo(self):
+        antigo = 'client\nremote 168.181.144.0: 61194\nauth-user-pass\n'
+        self.assertIn('remote 168.181.144.0 61194\n', om.completar_ovpn(antigo, 'u', 'p', 'X'))
+
     def test_nome_amigavel_cliente(self):
         class C:
             nome_empresa = 'Provedor Exemplo LTDA - EXEMPLONET'

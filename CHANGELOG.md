@@ -7,6 +7,13 @@ Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.0.0/).
 
 ## [Não publicado] — 2026-12-03 (OpenVPN: .ovpn já vem com usuário e senha)
 
+### Corrigido
+
+- **`.ovpn` com `remote 168.181.144.0: 61194` não conectava (VTX).** O IP tinha sido salvo no
+  formulário com dois-pontos no fim, e o valor ia sem mudança para o arquivo. Agora o IP é limpo
+  ao criar a VPN (sem `:`, sem `:porta`, sem `http://`), e o download corrige a linha `remote`
+  dos arquivos que já existiam. O cadastro da VTX também foi corrigido.
+
 ### Adicionado
 
 - **O `.ovpn` da VPN do cliente já vem pronto para importar.** Antes, cada arquivo baixado tinha
