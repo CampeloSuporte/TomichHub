@@ -11,10 +11,14 @@ Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.0.0/).
 
 - **OpenVPN conectava, mas não acessava a rede interna (VTX e outras).** A RB mandava ao cliente
   um gateway fora da faixa dele (o local-address do profile, 10.255.255.255, com o cliente em
-  10.35.2.x/24). O Windows recusava as rotas, e o tráfego saía pela internet local. Agora o .ovpn
-  usa um gateway dentro da faixa do cliente (`pull-filter ignore "route-gateway"` +
-  `route-gateway`), calculado na geração. Para as VPNs que já existem, o comando
-  `openvpn_route_gateway` confere a RB só lendo. Ver `docs/openvpn_mikrotik_servidor.md`.
+  10.35.2.x/24). O cliente recusava as rotas, e o tráfego saía pela internet local. Agora o CRM
+  cria na RB o profile `<profile>-OVPN`, com local-address dentro da faixa, só para os usuários
+  OpenVPN. O L2TP/PPTP não muda. Para as VPNs que já existem: `openvpn_route_gateway --aplicar`.
+  A primeira versão da correção punha `route-gateway` no .ovpn, e o OpenVPN Connect recusava o
+  arquivo ("Connection failed"). O download agora tira essas linhas.
+  Ver `docs/openvpn_mikrotik_servidor.md`.
+- **FRIENDLY_NAME "ME" no .ovpn da VTX.** O sistema pegava o porte da empresa ("... LTDA - ME") como
+  nome fantasia. Agora ME/EPP/LTDA/EIRELI são ignorados.
 - **`.ovpn` com `remote 168.181.144.0: 61194` não conectava (VTX).** O IP tinha sido salvo no
   formulário com dois-pontos no fim, e o valor ia sem mudança para o arquivo. Agora o IP é limpo
   ao criar a VPN (sem `:`, sem `:porta`, sem `http://`), e o download corrige a linha `remote`

@@ -360,13 +360,14 @@ class AnexarTests(SimpleTestCase):
         self.assertEqual(om.calcular_route_gateway('10.0.0.1', '10.9.9.1-10.9.9.100', '24'), '10.9.9.254')
         self.assertEqual(om.calcular_route_gateway('', '', '24'), '')
 
-    def test_completar_ovpn_route_gateway(self):
-        base = om.gerar_ovpn('1.2.3.4', 61194, 'A', 'B', 'C')
-        ovpn = om.completar_ovpn(base, 'u', 'p', 'X', '10.35.2.1')
-        self.assertIn('pull\n# gateway dentro da faixa do cliente (o da RB fica fora dela)\n'
-                      'pull-filter ignore "route-gateway"\nroute-gateway 10.35.2.1\n', ovpn)
-        self.assertEqual(om.completar_ovpn(ovpn, 'u', 'p', 'X', '10.35.2.1'), ovpn)
-        self.assertNotIn('route-gateway', om.completar_ovpn(base, 'u', 'p', 'X', ''))
+    def test_completar_ovpn_tira_route_gateway_antigo(self):
+        # .ovpn que saiu com route-gateway (OpenVPN Connect recusava) volta limpo no download
+        base = om.gerar_ovpn('1.2.3.4', 61194, 'A', 'B', 'C').replace(
+            'pull\n', 'pull\n# gateway dentro da faixa do cliente (o da RB fica fora dela)\n'
+                      'pull-filter ignore "route-gateway"\nroute-gateway 10.35.2.1\n')
+        ovpn = om.completar_ovpn(base, 'u', 'p', 'X')
+        self.assertNotIn('route-gateway', ovpn)
+        self.assertIn('pull\n<auth-user-pass>', ovpn)
 
     def test_nome_amigavel_cliente(self):
         class C:
@@ -374,6 +375,10 @@ class AnexarTests(SimpleTestCase):
         self.assertEqual(om.nome_amigavel_cliente(C), 'EXEMPLONET')
         C.nome_empresa = 'Friends Telecom'
         self.assertEqual(om.nome_amigavel_cliente(C), 'Friends Telecom')
+        C.nome_empresa = 'VTX FIBRA TELECOM LTDA - ME'
+        self.assertEqual(om.nome_amigavel_cliente(C), 'VTX FIBRA TELECOM')
+        C.nome_empresa = 'Avant Net Eireli'
+        self.assertEqual(om.nome_amigavel_cliente(C), 'Avant Net')
 
     def test_gerar_ovpn_padrao_nao_mudou(self):
         ovpn = om.gerar_ovpn('1.2.3.4', 61194, 'A', 'B', 'C')

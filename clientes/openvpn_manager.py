@@ -683,12 +683,30 @@ def nome_amigavel_cliente(cliente):
     " - " é o nome fantasia; sem ele, a razão social inteira."""
     nome = getattr(cliente, 'nome_empresa', '')
     nome = nome.strip() if isinstance(nome, str) else ''
-    if ' - ' in nome:
-        nome = nome.rsplit(' - ', 1)[1].strip() or nome
-    return nome
+    # "VTX FIBRA TELECOM LTDA - ME": o trecho depois do " - " é o porte da
+    # empresa, não o nome fantasia (saía FRIENDLY_NAME "ME").
+    partes = [p.strip() for p in nome.split(' - ') if p.strip()]
+    while len(partes) > 1 and _so_sufixo_juridico(partes[-1]):
+        partes.pop()
+    if not partes:
+        return nome
+    if len(partes) > 1:
+        return partes[-1]
+    palavras = partes[0].split()
+    while len(palavras) > 1 and _so_sufixo_juridico(palavras[-1]):
+        palavras.pop()
+    return ' '.join(palavras)
 
 
-def completar_ovpn(conteudo, username='', password='', friendly_name='', route_gateway=''):
+_SUFIXOS_JURIDICOS = {'ME', 'EPP', 'MEI', 'LTDA', 'EIRELI', 'SA', 'S/A', 'S.A.', 'S.A', 'SS', 'SLU'}
+
+
+def _so_sufixo_juridico(texto):
+    return all(w.upper().strip('.,') in _SUFIXOS_JURIDICOS or w.upper() in _SUFIXOS_JURIDICOS
+               for w in texto.replace('-', ' ').split())
+
+
+def completar_ovpn(conteudo, username='', password='', friendly_name=''):
     """Embute no .ovpn o nome do perfil e o usuário/senha do PPP secret, para
     o arquivo importar e conectar sem digitar nada (antes o técnico editava
     cada .ovpn baixado à mão). Idempotente: arquivo que já tem o bloco
@@ -699,17 +717,13 @@ def completar_ovpn(conteudo, username='', password='', friendly_name='', route_g
         nome = friendly_name.replace('"', '').replace('\n', ' ').strip()
         if nome:
             texto = f'setenv FRIENDLY_NAME "{nome}"\n' + texto
-    if route_gateway and 'pull-filter ignore "route-gateway"' not in texto:
-        # O route-gateway que a RB manda é o local-address do profile PPP; fora
-        # da faixa do cliente, o Windows recusa as rotas e o tráfego para a rede
-        # interna sai pela internet local (ver calcular_route_gateway).
-        extra = ('# gateway dentro da faixa do cliente (o da RB fica fora dela)\n'
-                 'pull-filter ignore "route-gateway"\n'
-                 f'route-gateway {route_gateway}\n')
-        if '\npull\n' in texto:
-            texto = texto.replace('\npull\n', '\npull\n' + extra, 1)
-        else:
-            texto = texto.replace('\n<ca>', '\n' + extra + '<ca>', 1)
+    # route-gateway no .ovpn (versão de 03/12/2026) faz o OpenVPN Connect
+    # recusar o arquivo ("Connection failed"): para ele é opção só do servidor.
+    # A correção foi para a RB (profile com local-address na faixa, ver
+    # _profile_na_faixa); tira as linhas de arquivo que já saiu com elas.
+    texto = re.sub(r'^# gateway dentro da faixa do cliente.*\n', '', texto, flags=re.M)
+    texto = re.sub(r'^pull-filter ignore "route-gateway"\n', '', texto, flags=re.M)
+    texto = re.sub(r'^route-gateway [0-9.]+\n', '', texto, flags=re.M)
     if username and password and '<auth-user-pass>' not in texto:
         bloco = f'<auth-user-pass>\n{username}\n{password}\n</auth-user-pass>\n'
         linhas = texto.split('\n')
@@ -727,8 +741,7 @@ def completar_ovpn(conteudo, username='', password='', friendly_name='', route_g
 def ovpn_completo_config(config, conteudo):
     """.ovpn da VPN principal com o nome do cliente e o vpn_username/senha."""
     return completar_ovpn(conteudo, config.vpn_username, config.vpn_password,
-                          nome_amigavel_cliente(config.cliente),
-                          getattr(config, 'ovpn_route_gateway', '') or '')
+                          nome_amigavel_cliente(config.cliente))
 
 
 def ovpn_completo_usuario(usuario, conteudo):
@@ -736,8 +749,7 @@ def ovpn_completo_usuario(usuario, conteudo):
     cliente + o do usuário, para distinguir quando há vários no mesmo PC."""
     base = nome_amigavel_cliente(usuario.config.cliente)
     nome = f'{base} - {usuario.nome}' if base else usuario.nome
-    return completar_ovpn(conteudo, usuario.username, usuario.password, nome,
-                          getattr(usuario.config, 'ovpn_route_gateway', '') or '')
+    return completar_ovpn(conteudo, usuario.username, usuario.password, nome)
 
 
 def calcular_route_gateway(local, pool_ranges, netmask):
@@ -751,9 +763,9 @@ def calcular_route_gateway(local, pool_ranges, netmask):
     mas nada da rede interna responde. Achado real: VTX (03/12/2026), profile
     PROFILE-VPN com local 10.255.255.255 e pool 10.35.2.10-15 (/24).
 
-    Qualquer IP da sub-rede serve de próximo salto (o pacote entra no túnel
-    do mesmo jeito); prefere-se um fora do pool para não coincidir com o do
-    próprio cliente."""
+    O IP devolvido vira o local-address de um profile só da OpenVPN
+    (`_profile_na_faixa`): é ele que a RB manda como route-gateway. Prefere-se
+    um fora do pool para não coincidir com o IP de algum cliente."""
     try:
         redes = _pool_redes(pool_ranges)
         bits = int(str(netmask).strip() or 24)
@@ -805,6 +817,31 @@ def _detectar_route_gateway(client, profile, porta, usa_lista):
     return calcular_route_gateway(local, ranges.replace(';', ','), srv.get('netmask', '24'))
 
 
+def _nome_profile_ovpn(profile):
+    return f'{profile}-OVPN'[:60]
+
+
+def _profile_na_faixa(client, profile, local_ok):
+    """Cria (ou acerta) o profile "<profile>-OVPN": cópia do profile de VPN
+    da RB com local-address = `local_ok`, dentro da faixa do cliente. Só os
+    usuários OpenVPN da plataforma entram nele; o profile original (L2TP,
+    PPTP...) não muda. Devolve o nome. Erro do RouterOS vira RuntimeError."""
+    novo = _nome_profile_ovpn(profile)
+    for cmd in (
+        f':if ([:len [/ppp profile find name={_q(novo)}]] = 0) do={{'
+        f'/ppp profile add copy-from={_q(profile)} name={_q(novo)}}}',
+        f'/ppp profile set [find name={_q(novo)}] local-address={local_ok}',
+    ):
+        out, err = _exec(client, cmd, timeout=30)
+        erro = _erro_mikrotik(out) or _erro_mikrotik(err)
+        if erro:
+            raise RuntimeError(f'RB recusou "{cmd}": {erro}')
+    out, _ = _exec(client, f':put [/ppp profile get [find name={_q(novo)}] local-address]', timeout=20)
+    if local_ok not in out:
+        raise RuntimeError(f'profile {novo} não ficou com local-address {local_ok} ({out.strip()[:80]})')
+    return novo
+
+
 def _gravar_route_gateway(client, config, usa_lista, logs):
     """Calcula e guarda config.ovpn_route_gateway; falha aqui nunca derruba a VPN."""
     try:
@@ -815,8 +852,9 @@ def _gravar_route_gateway(client, config, usa_lista, logs):
     config.ovpn_route_gateway = gw
     config.save(update_fields=['ovpn_route_gateway'])
     if gw:
-        logs.append(f'# local-address do profile fora da faixa do cliente: o .ovpn usa '
-                    f'route-gateway {gw} (senão as rotas não entram no cliente).\n')
+        logs.append(f'# AVISO: o local-address do profile "{config.ppp_profile}" fica fora da faixa do '
+                    f'cliente; ele conecta mas não acessa a rede. Corrija com\n'
+                    f'#   python manage.py openvpn_route_gateway --id {config.id} --aplicar\n')
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -1070,11 +1108,15 @@ def _anexar_ao_servidor_existente(client, config, usa_lista):
 # Tarefa principal — chamada em thread separada
 # ─────────────────────────────────────────────────────────────────────────────
 
-def atualizar_route_gateway(config_id):
+def atualizar_route_gateway(config_id, aplicar=False):
     """Confere na RB (só leitura) e grava `ovpn_route_gateway` de uma VPN já
     gerada — o download passa a sair corrigido, sem reexecutar (reexecutar no
-    modo completo recria a CA e invalida os .ovpn já entregues). Devolve o
-    gateway ('' = não precisa)."""
+    modo completo recria a CA e invalida os .ovpn já entregues).
+
+    Com `aplicar`, corrige na RB: cria o profile "<profile>-OVPN" com
+    local-address na faixa e passa para ele só os secrets da plataforma
+    (o da VPN e os dos usuários adicionais). Devolve (gateway, mudou):
+    gateway '' = não precisa (mais)."""
     from .models import OpenVPNConfig
     from .views import is_private_ip, vpn_cobre_ip, criar_ssh_tunnel
 
@@ -1102,10 +1144,31 @@ def atualizar_route_gateway(config_id):
         client.connect(hostname=host, port=porta, username=acesso.usuario, password=acesso.senha,
                        timeout=30, look_for_keys=False, allow_agent=False, banner_timeout=30)
         usa_lista = config.ros_version == '7' and _ovpn_server_suporta_lista(client)
-        gw = _detectar_route_gateway(client, config.ppp_profile or 'default', config.porta, usa_lista)
+        profile = config.ppp_profile or 'default'
+        gw = _detectar_route_gateway(client, profile, config.porta, usa_lista)
+        mudou = False
+        if gw and aplicar:
+            if config.modo == 'anexar':
+                raise RuntimeError('modo anexar: o servidor e o profile são do cliente, ajuste manual')
+            novo = _profile_na_faixa(client, profile, gw)
+            nomes = [config.vpn_username] + list(config.usuarios.values_list('username', flat=True))
+            for nome in nomes:
+                out, err = _exec(client, f'/ppp secret set [find name={_q(nome)} and service=ovpn] '
+                                         f'profile={_q(novo)}', timeout=30)
+                erro = _erro_mikrotik(out) or _erro_mikrotik(err)
+                if erro:
+                    raise RuntimeError(f'secret {nome}: {erro}')
+            config.ppp_profile = novo
+            config.logs = (config.logs or '') + (
+                f'\n# {time.strftime("%d/%m/%Y %H:%M")}: profile "{novo}" (cópia de "{profile}" com '
+                f'local-address {gw}) para {", ".join(nomes)} — o local-address antigo ficava fora '
+                f'da faixa do cliente.\n')
+            config.save(update_fields=['ppp_profile', 'logs'])
+            gw = _detectar_route_gateway(client, novo, config.porta, usa_lista)
+            mudou = True
         config.ovpn_route_gateway = gw
         config.save(update_fields=['ovpn_route_gateway'])
-        return gw
+        return gw, mudou
     finally:
         if client:
             client.close()
@@ -1248,6 +1311,28 @@ def executar_config_openvpn(config_id):
                 return
             if conflitos is None:
                 logs.append('# Aviso: não deu para conferir se o pool colide com rotas da RB.\n')
+
+        if perfil:
+            # local-address do profile fora da faixa do cliente: a RB mandaria
+            # um route-gateway que o cliente recusa (conecta e não acessa nada;
+            # VTX, 03/12/2026). Os usuários da plataforma vão para uma cópia do
+            # profile com local-address na faixa; o original não muda.
+            local_ok = _detectar_route_gateway(client, perfil['nome'], config.porta, usa_lista)
+            if local_ok:
+                try:
+                    cfg['ppp_profile'] = _profile_na_faixa(client, perfil['nome'], local_ok)
+                except RuntimeError as exc:
+                    _falhar(config, logs, f'Não deu para criar o profile da OpenVPN: {exc}')
+                    return
+                logs.append(f'# local-address {perfil["local"]} fica fora da faixa do cliente: criado o\n'
+                            f'# profile "{cfg["ppp_profile"]}" (cópia de "{perfil["nome"]}" com local-address '
+                            f'{local_ok}).\n# Sem isso o cliente recusa o route-gateway e não acessa a rede.\n')
+        elif calcular_route_gateway(cfg['vpn_local_ip'], cfg['vpn_pool'], '24'):
+            _falhar(config, logs,
+                    f'O IP local {cfg["vpn_local_ip"]} fica fora da faixa do pool {cfg["vpn_pool"]} (/24): '
+                    f'o cliente conectaria e não acessaria nada. Use um IP local da mesma /24 do pool. '
+                    f'Nada foi alterado na RB.')
+            return
 
         config.ppp_profile = cfg['ppp_profile']
         config.save(update_fields=['ppp_profile'])

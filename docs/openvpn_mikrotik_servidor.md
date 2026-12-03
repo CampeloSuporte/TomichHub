@@ -41,7 +41,8 @@ setenv FRIENDLY_NAME "SICONECT"
 ```
 
 - `FRIENDLY_NAME` = trecho depois do último ` - ` do nome do cliente ("Open Conect LTDA - SICONECT"
-  → `SICONECT`); sem ` - `, o nome inteiro. Usuário adicional: `<cliente> - <nome do usuário>`.
+  → `SICONECT`). Porte/natureza jurídica (ME, EPP, LTDA, EIRELI…) não conta: "VTX FIBRA TELECOM
+  LTDA - ME" → `VTX FIBRA TELECOM`. Sem ` - `, o nome inteiro. Usuário adicional: `<cliente> - <nome do usuário>`.
 - O bloco `<auth-user-pass>` toma o lugar da linha solta `auth-user-pass` (que faria o cliente
   pedir a senha de novo).
 - Tudo passa por `completar_ovpn` (idempotente) **também no download** — os `.ovpn` gerados antes
@@ -138,17 +139,21 @@ ping funciona, pelo túnel não.
 `10.35.2.10-15` (netmask 24). PUSH_REPLY: `route-gateway 10.255.255.255, ifconfig 10.35.2.14
 255.255.255.0`. Com a rota entrando pelo túnel, `172.16.200.132` respondeu 4/4.
 
-**Correção:** `calcular_route_gateway` escolhe um IP da sub-rede do cliente fora do pool (`.1`,
-senão o penúltimo) e grava em `OpenVPNConfig.ovpn_route_gateway`. O `.ovpn` passa a ter:
+**Correção (na RB, não no .ovpn):** `calcular_route_gateway` escolhe um IP da sub-rede do cliente
+fora do pool (o `.1`, ou o penúltimo se o `.1` estiver no pool). `_profile_na_faixa` cria o profile
+`<profile>-OVPN`, uma cópia do profile de VPN com esse `local-address`, e só os usuários OpenVPN da
+plataforma entram nele. O profile original, usado por L2TP/PPTP, não muda. Isso roda sozinho
+na geração (modo completo). No pool próprio, um IP local fora da /24 do pool barra a execução
+antes de mexer na RB.
 
-```
-pull-filter ignore "route-gateway"
-route-gateway 10.35.2.1
-```
+> A primeira tentativa (03/12/2026) punha `pull-filter ignore "route-gateway"` + `route-gateway`
+> no `.ovpn`. Funciona no OpenVPN 2.x, mas o **OpenVPN Connect recusa o arquivo** ("Connection
+> failed"), porque para ele `route-gateway` só pode vir do servidor. O download tira essas linhas
+> dos arquivos que saíram com elas. Não reintroduza.
 
-O valor é calculado ao gerar (modos completo e anexar) e aplicado também no download. Para VPNs
-já geradas, `python manage.py openvpn_route_gateway [--id N]` confere a RB (só leitura) e grava o
-campo, sem reexecutar.
+Para VPNs já geradas: `python manage.py openvpn_route_gateway` só confere.
+`--id N --aplicar` corrige na RB: cria o profile e troca o profile dos secrets da plataforma.
+O `.ovpn` não muda, então não precisa baixar de novo.
 
 Para reproduzir: `openvpn --config x.ovpn --ifconfig-noexec --route-noexec --pull-filter ignore
 redirect-gateway` mostra o PUSH_REPLY sem mexer nas rotas do servidor. `/ip route check` na
