@@ -652,3 +652,29 @@ puro no log do Daphne). Se precisar depurar um host específico de novo, prefira
 
 **Última atualização:** 01/12/2026
 **Autor:** CampeloSuporte
+
+## IP público que não abre direto → túnel do cliente — Adicionado em 2026-12-03
+
+Antes, o proxy web só usava o proxy SSH do cliente para IP privado. IP público saía sempre
+direto do servidor do CRM e, se o firewall do cliente só liberasse a porta para dentro da rede
+dele, a página dava "Sem resposta". O caso que levantou isso foi o RPKI da DS TECH
+(acesso 9680, `186.235.160.40:3000`): o direto do CRM dá timeout, e pelo proxy `dstech`
+(186.235.160.41, mesma /25) abre.
+
+Agora `proxy_web_acesso` passa o proxy do host (`tunel_host.proxy_para`) também para IP
+público, com `ProxyEngine(..., tunel_se_direto_falhar=True)`:
+
+1. Tenta direto, com 5 s de conexão (antes eram 8 s).
+2. Se a conexão TCP **não abre** (`ConnectTimeout`, recusada, sem rota, ver `_nao_conectou`),
+   repete a mesma requisição pelo túnel e marca `(host, porta)` em
+   `ProxyEngine._direto_inacessivel_ate` por 10 min. Nesse prazo, CSS, JS e as próximas páginas
+   já vão direto pelo túnel, sem esperar o timeout de novo. Depois o direto volta a ser tentado.
+3. Quem conectou e respondeu mal (timeout de leitura, fechou sem responder) **não** cai para
+   o túnel: lá o erro seria o mesmo, só mais lento.
+
+A WebSocket do proxy web (`consumers.py`) consulta `ProxyEngine.direto_inacessivel()` e vai
+pelo mesmo túnel quando o HTTP já caiu para ele. A marca fica na memória do processo do Daphne
+e some no restart. Na página de erro, se os dois caminhos falharam, aparece
+"nem direto do servidor, nem via proxy …". Cliente sem proxy SSH continua só com o direto.
+"Acessar roteador" (aba Ferramentas) não muda: continua sempre pelo túnel.
+Testes: `clientes/tests_proxy_engine_fallback.py`.
