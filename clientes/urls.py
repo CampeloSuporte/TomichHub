@@ -170,6 +170,7 @@ urlpatterns = [
     path('acessos/<int:acesso_id>/onu-dm/perfis/', onudm.onu_dm_perfis, name='onu_dm_perfis'),
     path('acessos/<int:acesso_id>/onu-dm/remover/', onudm.onu_dm_remover, name='onu_dm_remover'),
 
+    path('acessos/<int:acesso_id>/web-rota/', views.acesso_web_rota, name='acesso_web_rota'),
     re_path(r'^acessos/(?P<acesso_id>[0-9]+)/web/(?P<porta>[0-9]+)/(?P<scheme>https?)(?P<path>/.*)?$', views.proxy_web_acesso, name='proxy_web_acesso'),
     re_path(r'^acessos/(?P<acesso_id>[0-9]+)/web/?$', views.proxy_web_acesso, name='proxy_web_acesso_legacy'),
     # Acessar roteador (aba Ferramentas): alvo = r<cliente_id>-<ip>, sem cadastro

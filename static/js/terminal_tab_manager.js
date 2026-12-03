@@ -107,7 +107,14 @@ function acessarEquipamento(protocolo, host, porta, usuario, senha, acessoId, ti
             abrirWebProxyComFallback(acessoId, proto.toLowerCase(), portaNum, host);
             return;
         }
-        
+
+        // IP público: direto no navegador, a não ser que o servidor do CRM
+        // também não alcance o host — aí vai pelo proxy web (túnel do cliente)
+        if (acessoId) {
+            abrirWebPublicoComRota(acessoId, proto.toLowerCase(), portaNum, host);
+            return;
+        }
+
         // ✅ Construir URL mantendo o host e caminho intacto
         let url = `${proto.toLowerCase()}://${host}`;
         
@@ -278,6 +285,38 @@ async function abrirWebProxyComFallback(acessoId, scheme, porta, host) {
     janela.location.href = urlDireta;
 }
 
+// IP público: pergunta ao CRM (web-rota) se o host abre direto do servidor.
+// "direto" → abre no navegador como sempre; "proxy" → firewall do cliente só
+// libera a porta para a rede dele, então abre pelo proxy web do CRM, que
+// repete pelo túnel SSH do cliente. Falha na consulta = direto.
+async function abrirWebPublicoComRota(acessoId, scheme, porta, host) {
+    porta = porta || (scheme === 'https' ? 443 : 80);
+    const urlDireta = _urlWebDireta(scheme, host, porta);
+    const janela = window.open('', '_blank');
+    if (!janela) {
+        uiAlert('⚠️ Não foi possível abrir a nova aba. Verifique se bloqueadores de popup estão desabilitados.');
+        return;
+    }
+    _avisoJanelaWeb(janela, `Conectando a ${host}:${porta}…`);
+
+    let via = 'direto';
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 8000);
+    try {
+        const r = await fetch(`/clientes/acessos/${acessoId}/web-rota/?porta=${porta}`,
+            {credentials: 'same-origin', cache: 'no-store', signal: ctrl.signal});
+        if (r.ok && (r.headers.get('content-type') || '').includes('json')) {
+            via = (await r.json()).via || 'direto';
+        }
+    } catch (e) { /* segue direto */ }
+    finally { clearTimeout(timer); }
+
+    if (janela.closed) return;
+    janela.location.href = via === 'proxy'
+        ? `/clientes/acessos/${acessoId}/web/${porta}/${scheme}/`
+        : urlDireta;
+}
+
 function _avisoJanelaWeb(janela, texto) {
     try {
         janela.document.title = 'Conectando…';
@@ -305,7 +344,7 @@ function acessarProtocoloExtra(protocolo, host, porta, usuario, senha, acessoId,
             abrirWebProxyComFallback(acessoId, scheme, portaNum, host);
             return;
         }
-        window.open(_urlWebDireta(scheme, host, portaNum), '_blank');
+        abrirWebPublicoComRota(acessoId, scheme, portaNum, host);
         return;
     }
 
