@@ -9,6 +9,10 @@ Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.0.0/).
 
 ### Corrigido
 
+- **SSH em porta abaixo de 1024 abria como Telnet.** O terminal ignorava o protocolo do cadastro
+  e deduzia pela porta, então um SSH na porta 222 (VTX FIBRA) era aberto como Telnet e caía com
+  `Protocol mismatch` / "telnet connection closed". Agora, com o cadastro dizendo SSH, vai por SSH
+  em qualquer porta. Ver `docs/terminal_ssh.md`.
 - **Telnet sem eco (OLT ZTE C320 e afins).** O terminal recusava o eco que o equipamento oferece
   (`telnetlib` responde `DONT ECHO`/`DONT SGA` por padrão), então nada do que se digitava aparecia
   e os comandos chegavam picados (`%Error 20200`, `Ambiguous command`). Agora o Telnet do terminal
