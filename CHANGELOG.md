@@ -9,6 +9,10 @@ Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.0.0/).
 
 ### Corrigido
 
+- **Backup MikroTik com erro toda madrugada (VTX FIBRA, CCR-02 e mais 2).** O modelo cadastrado
+  era "SW HUAWEI S6730" e o template era MikroTik, então o `/export` ia para o executor Huawei,
+  que esperava o prompt do VRP e cortava por timeout ("o prompt não voltou"). Agora o template
+  MikroTik prevalece sobre o modelo. Ver `docs/backup_automatico.md`.
 - **SSH em porta abaixo de 1024 abria como Telnet.** O terminal ignorava o protocolo do cadastro
   e deduzia pela porta, então um SSH na porta 222 (VTX FIBRA) era aberto como Telnet e caía com
   `Protocol mismatch` / "telnet connection closed". Agora, com o cadastro dizendo SSH, vai por SSH

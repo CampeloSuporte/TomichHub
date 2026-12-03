@@ -2380,6 +2380,13 @@ def realizar_backup(acesso, usuario=None):
         if 'fiberhome' in _nome_tpl or 'fiber home' in _nome_tpl:
             usa_shell_generico = True
             is_huawei = is_a10 = is_cisco = is_zte = is_raisecom = is_mikrotik = is_parks = False
+        # Template MikroTik manda: são comandos RouterOS (/export). CCRs da VTX
+        # cadastrados com modelo "SW HUAWEI S6730" iam para o executor Huawei,
+        # que esperava o prompt <…> do VRP e cortava o /export por timeout
+        # ("o prompt não voltou", ~108 s, toda madrugada — 12/2026).
+        elif _fab_template.upper() == 'MIKROTIK':
+            is_huawei = is_a10 = is_cisco = is_zte = is_raisecom = is_parks = is_vsol = False
+            is_mikrotik = True
 
         print(f"🏭 Huawei: {is_huawei} | A10: {is_a10} | Cisco: {is_cisco} | ZTE: {is_zte} | Parks: {is_parks} | MikroTik: {is_mikrotik} | Raisecom: {is_raisecom}")
 

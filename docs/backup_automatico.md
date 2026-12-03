@@ -722,3 +722,18 @@ Ficaram de fora por outros motivos:
 - AGUA DA PRATA: "Authentication failed", senha do cadastro.
 - JUARA e ITANHANGA: estão com o mesmo IP (198.18.103.218) e o backup das duas sai igual
   (`OLT-JUARA`). O IP da ITANHANGA no cadastro deve estar errado.
+
+## Template MikroTik prevalece sobre o modelo cadastrado — 2026-12-03
+
+Três CCRs da VTX FIBRA (acessos 9656, 9657 e 9660) estão cadastrados com o modelo
+**"SW HUAWEI S6730"**, mas usam o template **Backup Mikrotik**. A detecção juntava modelo e
+template, então `is_huawei` e `is_mikrotik` ficavam verdadeiros ao mesmo tempo. Como o Huawei
+vem antes no despacho, o `/export` rodava em `_executar_comandos_huawei`, que espera o prompt
+`<…>` do VRP: o RouterOS nunca o manda, e o backup terminava em ~108 s com *"o prompt não voltou
+depois de '/export show-sensitive terse'"*, toda madrugada.
+
+Agora, quando o fabricante do template é `MIKROTIK`, o fluxo é sempre `_executar_comandos_mikrotik`,
+seja qual for o modelo. Os comandos que vão rodar são do template. Nesse fluxo, o RouterOS v6
+(o CCR-02 roda 6.47.10) responde `expected end of command` ao `show-sensitive`, que só existe no v7,
+e o executor repete como `/export terse`. Validado ao vivo no CCR-02 (168.181.144.0): 17,8 KB em 1,7 s.
+O modelo dos três acessos continua errado no cadastro.
