@@ -5,6 +5,16 @@ Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.0.0/).
 
 ---
 
+## [Não publicado] — 2026-12-03 (Terminal Telnet: o que se digita volta a aparecer)
+
+### Corrigido
+
+- **Telnet sem eco (OLT ZTE C320 e afins).** O terminal recusava o eco que o equipamento oferece
+  (`telnetlib` responde `DONT ECHO`/`DONT SGA` por padrão), então nada do que se digitava aparecia
+  e os comandos chegavam picados (`%Error 20200`, `Ambiguous command`). Agora o Telnet do terminal
+  (direto, por VPN e via proxy) aceita `ECHO` e `SGA` do equipamento (`_telnet_abrir` em
+  `clientes/consumers.py`). Ver `docs/terminal_ssh.md`.
+
 ## [Não publicado] — 2026-12-02 (OpenVPN: nova VPN sem mexer na que já existe)
 
 ### Adicionado
