@@ -7662,6 +7662,45 @@ def proxy_web_acesso(request, acesso_id, porta=None, scheme=None, path=''):
     )
 
 
+@login_required(login_url='login')
+@modulo_habilitado_required('acessos')
+def acesso_web_rota(request, acesso_id):
+    """Decide como o card abre um acesso web de IP público: direto no
+    navegador (como sempre) ou pelo proxy web do CRM.
+
+    Testa do servidor do CRM uma conexão TCP de até 3 s ao host:porta. Se não
+    abre e o host tem proxy SSH, devolve "proxy": o proxy web então repete
+    pelo túnel (ProxyEngine.tunel_se_direto_falhar). Firewall do cliente que
+    só libera a porta para dentro da rede dele (RPKI da DS TECH, 12/2026)."""
+    acesso = get_object_or_404(Acesso, id=acesso_id)
+    if not _perms.pode_acessar_acesso(request.user, acesso):
+        return JsonResponse({'error': 'Sem permissão'}, status=403)
+    try:
+        porta = int(request.GET.get('porta') or acesso.porta or 80)
+    except ValueError:
+        return JsonResponse({'error': 'Porta inválida'}, status=400)
+
+    from urllib.parse import urlparse as _up
+    host = acesso.host.strip()
+    host = (_up(host).hostname if '://' in host else host.split('/')[0]) or ''
+    if ProxyEngine.is_private_ip(host):
+        return JsonResponse({'via': 'proxy'})
+    proxy_srv = tunel_host.proxy_para(acesso.cliente, acesso.host, acesso)
+    if not proxy_srv:
+        return JsonResponse({'via': 'direto'})
+    if ProxyEngine.direto_inacessivel(host, porta):
+        return JsonResponse({'via': 'proxy', 'proxy': proxy_srv.nome})
+    _soltar_conexao_banco()
+    try:
+        socket.create_connection((host, porta), timeout=3).close()
+        return JsonResponse({'via': 'direto'})
+    except OSError as e:
+        logger.info("[WEB_ROTA] acesso=%s %s:%s não abre do servidor (%s) — via proxy %s",
+                    acesso_id, host, porta, e, proxy_srv.nome)
+        ProxyEngine._marcar_direto_inacessivel(host, porta)
+        return JsonResponse({'via': 'proxy', 'proxy': proxy_srv.nome})
+
+
 def _soltar_conexao_banco():
     """Fecha a conexão do banco desta thread antes de uma espera longa de
     rede. Se algo depois precisar do banco (sessão, auditoria), o Django

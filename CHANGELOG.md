@@ -14,6 +14,9 @@ Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.0.0/).
   para a rede dele, dava "Sem resposta" (RPKI da DS TECH, `186.235.160.40:3000`). Agora, se a
   conexão direta não abre, a mesma requisição é repetida pelo proxy SSH do host. Por 10 min, CSS,
   JS e a WebSocket já vão direto pelo túnel. Ver `docs/proxy_web_acessos.md`.
+- **O botão Acessar do card também usa o túnel quando o IP público não abre.** Antes, ele abria
+  a URL direta no navegador e o fallback do proxy web nem entrava. Agora o card pergunta antes
+  ao CRM (`web-rota`): se o servidor não alcança o host, a aba abre pelo proxy web.
 
 ## [Não publicado] — 2026-12-03 (Terminal Telnet: o que se digita volta a aparecer)
 

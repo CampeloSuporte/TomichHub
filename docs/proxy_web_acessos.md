@@ -678,3 +678,18 @@ e some no restart. Na página de erro, se os dois caminhos falharam, aparece
 "nem direto do servidor, nem via proxy …". Cliente sem proxy SSH continua só com o direto.
 "Acessar roteador" (aba Ferramentas) não muda: continua sempre pelo túnel.
 Testes: `clientes/tests_proxy_engine_fallback.py`.
+
+### O card também cai para o proxy (mesmo dia)
+
+O fallback acima só agia dentro do proxy web, e o botão **Acessar** do card abria IP público
+**direto no navegador** (`terminal_tab_manager.js`), sem passar pelo CRM. Agora, para IP público
+(acesso padrão e protocolo extra), o card chama antes `GET /clientes/acessos/<id>/web-rota/?porta=`
+(`views.acesso_web_rota`). Esse endpoint testa uma conexão TCP de até 3 s a partir do servidor do CRM:
+
+- abriu, ou o host não tem proxy SSH: `{"via": "direto"}`, e o navegador abre a URL direta como antes;
+- não abriu: `{"via": "proxy"}`, a aba abre `/clientes/acessos/<id>/web/<porta>/<scheme>/` e o
+  `(host, porta)` fica marcado em `ProxyEngine._direto_inacessivel_ate`. Assim o proxy web vai
+  direto pelo túnel, sem pagar o timeout de novo.
+
+Se a consulta falhar, o card abre direto. RPKI da DS TECH (acesso 9680): `via proxy (tunnel dstech)`
+em 3 s; registro.br e 45.180.38.2:443 continuam `direto`.
