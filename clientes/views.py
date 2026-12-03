@@ -10062,11 +10062,15 @@ def openvpn_download(request, config_id):
     caminho = os.path.join(settings.MEDIA_ROOT, c.ovpn_path)
     if not os.path.exists(caminho):
         return JsonResponse({'ok': False, 'erro': 'Arquivo não encontrado no servidor'}, status=404)
-    return FileResponse(
-        open(caminho, 'rb'),
-        as_attachment=True,
-        filename=f'{c.nome_vpn}.ovpn',
-    )
+    # Usuário/senha e nome do perfil entram na hora do download: vale também
+    # para os .ovpn gravados antes disso (o técnico editava cada um à mão).
+    from .openvpn_manager import ovpn_completo_config
+    with open(caminho, encoding='utf-8', errors='replace') as f:
+        conteudo = ovpn_completo_config(c, f.read())
+    resp = HttpResponse(conteudo, content_type='application/x-openvpn-profile')
+    from django.utils.http import content_disposition_header
+    resp['Content-Disposition'] = content_disposition_header(True, f'{c.nome_vpn}.ovpn')
+    return resp
 
 
 @login_required
@@ -10170,8 +10174,15 @@ def openvpn_usuario_download(request, usuario_id):
     if not u.ovpn_path:
         return JsonResponse({'erro': 'Arquivo não disponível'}, status=404)
     path = os.path.join(settings.MEDIA_ROOT, u.ovpn_path)
-    return FileResponse(open(path, 'rb'), as_attachment=True,
-                        filename=f'{u.nome}.ovpn')
+    if not os.path.exists(path):
+        return JsonResponse({'erro': 'Arquivo não encontrado no servidor'}, status=404)
+    from .openvpn_manager import ovpn_completo_usuario
+    with open(path, encoding='utf-8', errors='replace') as f:
+        conteudo = ovpn_completo_usuario(u, f.read())
+    resp = HttpResponse(conteudo, content_type='application/x-openvpn-profile')
+    from django.utils.http import content_disposition_header
+    resp['Content-Disposition'] = content_disposition_header(True, f'{u.nome}.ovpn')
+    return resp
 
 
 @login_required

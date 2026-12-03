@@ -5,6 +5,18 @@ Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.0.0/).
 
 ---
 
+## [Não publicado] — 2026-12-03 (OpenVPN: .ovpn já vem com usuário e senha)
+
+### Adicionado
+
+- **O `.ovpn` da VPN do cliente já vem pronto para importar.** Antes, cada arquivo baixado tinha
+  que ser editado à mão para incluir `setenv FRIENDLY_NAME "..."` e o bloco `<auth-user-pass>`.
+  Agora o CRM coloca os dois sozinho: o nome do perfil sai do nome do cliente (o trecho depois do
+  " - ") e o usuário/senha são os do PPP secret. Vale também para arquivos gerados antes, porque o
+  download completa o arquivo na hora.
+- **Usuário adicional tem botão "Baixar .ovpn" ao lado do nome.** O arquivo traz as credenciais
+  daquele usuário, e o perfil se chama "<cliente> - <usuário>". Ver `docs/openvpn_mikrotik_servidor.md`.
+
 ## [Não publicado] — 2026-12-03 (Proxy web: IP público cai para o túnel do cliente)
 
 ### Adicionado

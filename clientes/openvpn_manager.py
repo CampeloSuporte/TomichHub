@@ -655,6 +655,56 @@ def gerar_ovpn(ip_pub, porta, ca_pem, cert_pem, key_pem, passphrase='',
     )
 
 
+def nome_amigavel_cliente(cliente):
+    """Nome que o OpenVPN Connect mostra no perfil (setenv FRIENDLY_NAME).
+    "Open Conect LTDA - SICONECT" → "SICONECT": o trecho depois do último
+    " - " é o nome fantasia; sem ele, a razão social inteira."""
+    nome = getattr(cliente, 'nome_empresa', '')
+    nome = nome.strip() if isinstance(nome, str) else ''
+    if ' - ' in nome:
+        nome = nome.rsplit(' - ', 1)[1].strip() or nome
+    return nome
+
+
+def completar_ovpn(conteudo, username='', password='', friendly_name=''):
+    """Embute no .ovpn o nome do perfil e o usuário/senha do PPP secret, para
+    o arquivo importar e conectar sem digitar nada (antes o técnico editava
+    cada .ovpn baixado à mão). Idempotente: arquivo que já tem o bloco
+    <auth-user-pass> ou o FRIENDLY_NAME não é mexido de novo. Serve também
+    para os .ovpn gravados antes disso — o download passa por aqui."""
+    texto = conteudo.replace('\r\n', '\n')
+    if friendly_name and 'FRIENDLY_NAME' not in texto:
+        nome = friendly_name.replace('"', '').replace('\n', ' ').strip()
+        if nome:
+            texto = f'setenv FRIENDLY_NAME "{nome}"\n' + texto
+    if username and password and '<auth-user-pass>' not in texto:
+        bloco = f'<auth-user-pass>\n{username}\n{password}\n</auth-user-pass>\n'
+        linhas = texto.split('\n')
+        # A diretiva sem arquivo faria o cliente pedir a senha de novo: o
+        # bloco inline toma o lugar dela.
+        idx = next((i for i, l in enumerate(linhas) if l.strip() == 'auth-user-pass'), None)
+        if idx is not None:
+            linhas[idx] = bloco.rstrip('\n')
+            texto = '\n'.join(linhas)
+        else:
+            texto = texto.rstrip('\n') + '\n' + bloco
+    return texto
+
+
+def ovpn_completo_config(config, conteudo):
+    """.ovpn da VPN principal com o nome do cliente e o vpn_username/senha."""
+    return completar_ovpn(conteudo, config.vpn_username, config.vpn_password,
+                          nome_amigavel_cliente(config.cliente))
+
+
+def ovpn_completo_usuario(usuario, conteudo):
+    """.ovpn de um usuário adicional: credenciais dele; no perfil, o nome do
+    cliente + o do usuário, para distinguir quando há vários no mesmo PC."""
+    base = nome_amigavel_cliente(usuario.config.cliente)
+    nome = f'{base} - {usuario.nome}' if base else usuario.nome
+    return completar_ovpn(conteudo, usuario.username, usuario.password, nome)
+
+
 # ─────────────────────────────────────────────────────────────────────────────
 # Modo 'anexar' — nova VPN no servidor OpenVPN que a RB já tem em produção
 # ─────────────────────────────────────────────────────────────────────────────
@@ -895,7 +945,7 @@ def _anexar_ao_servidor_existente(client, config, usa_lista):
 
     config.logs      = '\n'.join(logs)
     config.ovpn_path = _gravar_ovpn(config.cliente_id, f'{config.nome_vpn}_{config.id}.ovpn',
-                                    _ovpn_da_config(config, ca_pem, cert_pem, key_pem))
+                                    ovpn_completo_config(config, _ovpn_da_config(config, ca_pem, cert_pem, key_pem)))
     config.status    = 'concluido'
     config.save(update_fields=['ovpn_path', 'status', 'logs'])
     logger.info(f'OpenVPN [{config.id}]: nova VPN anexada ao servidor existente')
@@ -1088,10 +1138,10 @@ def executar_config_openvpn(config_id):
         # ── Gerar .ovpn ───────────────────────────────────────────────────
         # Descriptografa a chave privada antes de embutir no .ovpn
         key_pem = _descriptografar_chave(key_pem, cfg['cert_passphrase'])
-        ovpn_content = gerar_ovpn(
+        ovpn_content = ovpn_completo_config(config, gerar_ovpn(
             config.ip_publico, config.porta,
             ca_pem, cert_pem, key_pem
-        )
+        ))
 
         # ── Salvar arquivo ────────────────────────────────────────────────
         ovpn_dir = os.path.join(
@@ -1207,7 +1257,7 @@ def adicionar_usuario_openvpn(usuario_id):
                 usuario.logs = '\n'.join(logs)
                 usuario.save(update_fields=['logs'])
             usuario.ovpn_path = _gravar_ovpn(config.cliente_id, f'{nome}_{usuario_id}.ovpn',
-                                             _ovpn_da_config(config, ca_pem, cert_pem, key_pem))
+                                             ovpn_completo_usuario(usuario, _ovpn_da_config(config, ca_pem, cert_pem, key_pem)))
             usuario.status    = 'concluido'
             usuario.save(update_fields=['ovpn_path', 'status'])
             return
@@ -1254,7 +1304,8 @@ def adicionar_usuario_openvpn(usuario_id):
         ca_pem, cert_pem, key_pem = baixar_certificados(client, nome)
         key_pem = _descriptografar_chave(key_pem, passphrase)
 
-        ovpn_content = gerar_ovpn(config.ip_publico, config.porta, ca_pem, cert_pem, key_pem)
+        ovpn_content = ovpn_completo_usuario(
+            usuario, gerar_ovpn(config.ip_publico, config.porta, ca_pem, cert_pem, key_pem))
 
         ovpn_dir = os.path.join(settings.MEDIA_ROOT, 'openvpn', f'cliente_{config.cliente_id}')
         os.makedirs(ovpn_dir, exist_ok=True)
