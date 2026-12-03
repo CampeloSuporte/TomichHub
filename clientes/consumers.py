@@ -2865,6 +2865,13 @@ class WebSocketProxyConsumer(ThreadedDispatchMixin, WebsocketConsumer):
                 is_private = False
 
             connect_host, connect_port = target_host, porta
+            # IP público que o proxy HTTP já viu não abrir direto do servidor
+            # (ProxyEngine.tunel_se_direto_falhar): a WebSocket vai pelo mesmo
+            # túnel, senão a página abre e o socket dela falha.
+            if not is_private and not forcar_tunel:
+                from .proxy_engine import ProxyEngine
+                if ProxyEngine.direto_inacessivel(target_host, porta):
+                    forcar_tunel = True
             if is_private or forcar_tunel:
                 proxy_srv = tunel_host.proxy_para(cliente_alvo, target_host)
                 if proxy_srv:

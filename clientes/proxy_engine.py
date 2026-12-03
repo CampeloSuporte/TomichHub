@@ -524,6 +524,23 @@ class _AdaptadorOrigem(requests.adapters.HTTPAdapter):
         super().init_poolmanager(*args, **kwargs)
 
 
+class _DiretoNaoConecta(Exception):
+    """O alvo nem aceitou a conexão TCP a partir do servidor do CRM."""
+
+
+def _nao_conectou(e) -> bool:
+    """True só quando a conexão TCP não abriu (timeout de conexão, recusada,
+    sem rota). Resposta ruim de quem conectou (fechou sem responder, timeout
+    de leitura) não conta: o túnel não resolveria e só atrasaria o erro."""
+    if isinstance(e, requests.exceptions.ConnectTimeout):
+        return True
+    if isinstance(e, requests.exceptions.ConnectionError):
+        motivo = getattr(e.args[0], 'reason', None) if e.args else None
+        return isinstance(motivo, (urllib3.exceptions.NewConnectionError,
+                                   urllib3.exceptions.ConnectTimeoutError))
+    return False
+
+
 class ProxyEngine:
     """
     Decide a rota (direto vs. túnel SSH) e executa a requisição HTTP/HTTPS.
@@ -554,8 +571,14 @@ class ProxyEngine:
     _ssh_pool = SSHConnectionPool()
 
     def __init__(self, proxy_server=None, device_username: str = None, device_password: str = None,
-                 origem: str = None, forcar_tunel: bool = False):
+                 origem: str = None, forcar_tunel: bool = False,
+                 tunel_se_direto_falhar: bool = False):
         self.proxy_server    = proxy_server
+        # IP público: tenta direto do servidor do CRM e, se não conectar
+        # (timeout/recusado/sem rota), repete pelo proxy SSH do cliente.
+        self.tunel_se_direto_falhar = tunel_se_direto_falhar
+        # Caminho usado na última requisição: 'direto' | 'tunel' | 'direto+tunel'
+        self.caminho         = None
         # Roteador avulso da aba Ferramentas: IP público também sai pelo proxy
         # SSH do cliente — o CRM nunca abre conexão direta para um alvo digitado.
         self.forcar_tunel    = forcar_tunel
@@ -717,11 +740,51 @@ code{{background:#21262d;padding:2px 6px;border-radius:4px;font-size:.85rem;colo
 
         use_tunnel = bool(self.proxy_server and (self.forcar_tunel or self.is_private_ip(target_host)))
 
+        if not use_tunnel and self.proxy_server and self.tunel_se_direto_falhar:
+            if self.direto_inacessivel(target_host, target_port):
+                use_tunnel = True
+            else:
+                # Conexão curta no direto: se o alvo não abre do servidor, o
+                # usuário não espera os 8 s inteiros antes do túnel.
+                try:
+                    self.caminho = 'direto'
+                    return self._direct(method, url, headers or {}, body,
+                                        (min(timeout[0], 5), timeout[1]),
+                                        levantar_se_nao_conecta=True)
+                except _DiretoNaoConecta as e:
+                    logger.info("[PROXY_DIRECT] %s:%s não abre direto (%s) — indo pelo proxy %s",
+                                target_host, target_port, e, self.proxy_server.nome)
+                    self._marcar_direto_inacessivel(target_host, target_port)
+                    self.caminho = 'direto+tunel'
+                    return self._via_tunnel(method, url, target_host, target_port, scheme,
+                                            headers or {}, body, timeout)
+
         if use_tunnel:
+            self.caminho = 'tunel'
             return self._via_tunnel(method, url, target_host, target_port, scheme,
                                     headers or {}, body, timeout)
-        else:
-            return self._direct(method, url, headers or {}, body, timeout)
+        self.caminho = 'direto'
+        return self._direct(method, url, headers or {}, body, timeout)
+
+    # ── Alvo público que não abre direto do servidor ──────────────────────────
+    #
+    # (host, porta) → instante até o qual vai direto pelo túnel. Evita pagar o
+    # timeout do direto em cada CSS/JS da página. Expira sozinho: depois do
+    # prazo o direto é tentado de novo (pode ter sido liberado no firewall).
+
+    _direto_inacessivel_ate = {}
+    _DIRETO_INACESSIVEL_TTL = 600
+
+    @classmethod
+    def direto_inacessivel(cls, host, porta) -> bool:
+        import time as _time
+        ate = cls._direto_inacessivel_ate.get((host, int(porta)))
+        return bool(ate and ate > _time.time())
+
+    @classmethod
+    def _marcar_direto_inacessivel(cls, host, porta):
+        import time as _time
+        cls._direto_inacessivel_ate[(host, int(porta))] = _time.time() + cls._DIRETO_INACESSIVEL_TTL
 
     # ── Digest Auth ───────────────────────────────────────────────────────────
 
@@ -770,7 +833,7 @@ code{{background:#21262d;padding:2px 6px;border-radius:4px;font-size:.85rem;colo
 
     # ── Requisição direta (IPs públicos) ──────────────────────────────────────
 
-    def _direct(self, method, url, headers, body, timeout):
+    def _direct(self, method, url, headers, body, timeout, levantar_se_nao_conecta=False):
         try:
             parsed_url = urlparse(url)
             port = parsed_url.port
@@ -810,6 +873,8 @@ code{{background:#21262d;padding:2px 6px;border-radius:4px;font-size:.85rem;colo
                 raise
             return self._wrap(r)
         except Exception as e:
+            if levantar_se_nao_conecta and _nao_conectou(e):
+                raise _DiretoNaoConecta(type(e).__name__) from e
             logger.error("[PROXY_DIRECT] %s %s → %s", method, url, e)
             return None
 

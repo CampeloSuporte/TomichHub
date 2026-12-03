@@ -7643,6 +7643,12 @@ def proxy_web_acesso(request, acesso_id, porta=None, scheme=None, path=''):
                     400
                 )
 
+    else:
+        # IP público: direto do servidor do CRM; se não conectar, o
+        # ProxyEngine repete pelo proxy SSH do cliente (firewall do cliente
+        # que só libera a porta para dentro da rede dele).
+        proxy_srv = tunel_host.proxy_para(acesso.cliente, acesso.host, acesso)
+
     # Credenciais digitadas no navegador (Basic — ver _digest_para_basic)
     # têm prioridade sobre as do cadastro: é o que o usuário acabou de
     # informar, e o cadastro pode estar desatualizado.
@@ -7652,6 +7658,7 @@ def proxy_web_acesso(request, acesso_id, porta=None, scheme=None, path=''):
         target_host=target_host, porta_web=porta_web, scheme=scheme, path=path,
         url_base=f'/clientes/acessos/{acesso_id}/web', cookie_prefix=f'a{acesso_id}_',
         dev_user=dev_user, dev_senha=dev_senha, ref=f'acesso={acesso_id}',
+        tunel_se_direto_falhar=not ProxyEngine.is_private_ip(target_host),
     )
 
 
@@ -7682,7 +7689,7 @@ def _corpo_e_json(content):
 
 def _proxy_web_executar(request, *, proxy_srv, origem_vpn, target_host, porta_web,
                         scheme, path, url_base, cookie_prefix, dev_user, dev_senha,
-                        ref, forcar_tunel=False):
+                        ref, forcar_tunel=False, tunel_se_direto_falhar=False):
     """Parte comum do proxy web: repassa a requisição do navegador ao
     equipamento (via proxy SSH ou túnel VPN), reescreve o conteúdo para dentro
     de `url_base` (".../web", sem porta/scheme) e isola os cookies do
@@ -7700,7 +7707,8 @@ def _proxy_web_executar(request, *, proxy_srv, origem_vpn, target_host, porta_we
                          device_username=dev_user,
                          device_password=dev_senha,
                          origem=origem_vpn,
-                         forcar_tunel=forcar_tunel)
+                         forcar_tunel=forcar_tunel,
+                         tunel_se_direto_falhar=tunel_se_direto_falhar)
 
     _django_cookies = {'sessionid', 'csrftoken', 'messages'}
     raw_cookie = request.META.get('HTTP_COOKIE', '')
@@ -7762,8 +7770,13 @@ def _proxy_web_executar(request, *, proxy_srv, origem_vpn, target_host, porta_we
         )
 
         if resp is None:
-            proxy_info = (f' via proxy <code>{proxy_srv.nome}</code> ({proxy_srv.host})'
-                          if proxy_srv else '')
+            if engine.caminho == 'direto+tunel':
+                proxy_info = (f' (nem direto do servidor, nem via proxy '
+                              f'<code>{proxy_srv.nome}</code> ({proxy_srv.host}))')
+            elif proxy_srv and engine.caminho != 'direto':
+                proxy_info = f' via proxy <code>{proxy_srv.nome}</code> ({proxy_srv.host})'
+            else:
+                proxy_info = ''
             return _falha_proxy_web(
                 ProxyEngine.get_error_page(
                     f'Sem resposta de <code>{scheme}://{target_host}:{porta_web}</code>{proxy_info}.<br><br>'
