@@ -444,6 +444,21 @@ Caso real: as agendadas das 08:00 (INFOLINE e GREEN TELECOM) e um link na SICONE
 
 ---
 
+### Mensagem enviada não aparece no chamado aberto *(04/12/2026)*
+
+O WhatsApp recebe, mas o chamado aberto não mostra a resposta. Causa: a tela
+estava num chamado que outra pessoa já tinha encerrado, e o cliente abriu um
+chamado novo do mesmo grupo. A resposta ia para o chamado encerrado
+(TOMICH - DSTECH: #2354 encerrado às 09:17, #2417 aberto às 09:19).
+
+Agora `api_send_message` e `api_send_media` passam por
+`ConversationService.conversa_para_envio`. Se o chamado está `resolved` ou
+`closed` e o grupo tem outro chamado aberto (`new`/`open`/`pending`, sem ser de
+tarefa), a mensagem vai para o aberto (ou para o `merged_into`, se ele estiver
+aberto). A resposta da API traz `redirected_to` e a tela abre esse chamado. Sem
+chamado aberto no grupo, a mensagem fica no próprio chamado, como antes. Uma
+citação de mensagem do chamado anterior do mesmo grupo continua valendo.
+
 ## 📚 Arquivos Principais
 
 | Arquivo | Responsabilidade |
