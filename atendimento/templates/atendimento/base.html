@@ -1671,6 +1671,10 @@ body {
                     Atendimentos
                     <span class="conv-tab-badge" id="badge-open" {% if not sidebar_conversations %}style="display:none"{% endif %}>{{ sidebar_conversations|length }}</span>
                 </a>
+                <a href="{% url 'atendimento:inbox' %}?tab=ongoing" class="conv-tab">
+                    Em Andamento
+                    <span class="conv-tab-badge" id="badge-ongoing" {% if not ongoing_count %}style="display:none"{% endif %}>{{ ongoing_count }}</span>
+                </a>
             </div>
         </div>
         <div class="conv-select-all">
@@ -1932,7 +1936,7 @@ document.addEventListener('click', function() {
        (ex.: alguém me transferiu um chamado) sem exigir F5 manual. */
     var INBOX_URL = "{% url 'atendimento:inbox' %}";
 
-    /* Aba ativa da lista (Atendimentos / Tarefa) —
+    /* Aba ativa da lista (Atendimentos / Em Andamento / Tarefa) —
        precisa ir na URL do refresh, senão a lista volta sempre pra "Abertos". */
     function _activePanelTab() {
         if (window._activeInboxTab) return window._activeInboxTab;
@@ -2146,6 +2150,14 @@ document.addEventListener('click', function() {
         if (tabBadge) {
             tabBadge.textContent = total;
             tabBadge.style.display = total > 0 ? '' : 'none';
+        }
+        /* "Em Andamento" (todos os ativos): conta a própria lista. */
+        var listaAnd = panel.querySelector('#tab-ongoing');
+        var badgeAnd = panel.querySelector('#badge-ongoing');
+        if (listaAnd && badgeAnd) {
+            var a = listaAnd.querySelectorAll('.conv-item').length;
+            badgeAnd.textContent = a;
+            badgeAnd.style.display = a > 0 ? '' : 'none';
         }
     };
 
