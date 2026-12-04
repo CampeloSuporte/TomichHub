@@ -850,6 +850,11 @@
     min-width: 0 !important;
     flex-direction: column !important;
     grid-template-rows: auto auto 1fr auto !important;
+    /* Sem isto a coluna é `auto` e cresce até o texto mais largo que não
+       quebra linha. A barra "Respondendo a…" (nowrap) de uma mensagem longa
+       empurrava o compositor para fora da tela e sumiam os botões de enviar
+       e de gravar áudio (04/12/2026). */
+    grid-template-columns: minmax(0, 1fr) !important;
 }
 
 /* ── Arrastar arquivo para o chat ── */

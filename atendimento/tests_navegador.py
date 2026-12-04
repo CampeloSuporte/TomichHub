@@ -149,3 +149,69 @@ class ChamarAtencaoNavegadorTest(StaticLiveServerTestCase):
         b.js("document.querySelector('#chamada-alerta .ca-escutar').click()")
         b.esperar('!!window.__sala', timeout=3)
         b.esperar('window.__fechou', timeout=3)
+
+
+@unittest.skipUnless(os.path.exists(CHROME), 'Google Chrome não instalado')
+class ChatNaoEstouraLarguraNavegadorTest(StaticLiveServerTestCase):
+    """Responder a uma mensagem longa empurrava o compositor para fora da
+    tela: sumiam o botão de enviar e o do microfone (TOMICH - DSTECH,
+    04/12/2026)."""
+
+    def setUp(self):
+        from atendimento.models import WhatsAppConnection, ContactGroup, Conversation, Message
+        admin = User.objects.create_superuser('chefe', password='x')
+        TOTPDevice.objects.create(usuario=admin, secret='JBSWY3DPEHPK3PXP', confirmado=True)
+        conn = WhatsAppConnection.objects.create(name='c', evolution_url='https://e.example.com',
+                                                 api_key='k', instance_name='i')
+        grupo = ContactGroup.objects.create(jid='1203@g.us', connection=conn, name='TOMICH - DSTECH - N3')
+        self.conv = Conversation.objects.create(group=grupo, status='open', assigned_to=admin)
+        longa = ('Aqui eu tinha percebido tambem, mas é rapido, noto que se eu ficar avançando o video '
+                 'no youtube por exemplo ele vai demorando de carregar ') * 2
+        self.longa = Message.objects.create(conversation=self.conv, sender_type='customer',
+                                            sender_name='Vitor Pereira', content=longa, external_id='E1')
+        Message.objects.create(conversation=self.conv, sender_type='agent', sender_name='chefe',
+                               message_type='audio', attachment_url='/media/x.ogg', external_id='E2',
+                               reply_to=self.longa)
+        c = Client()
+        c.force_login(admin)
+        self.b = CDP()
+        self.addCleanup(self.b.fechar)
+        self.b.servir(self.live_server_url)
+        self.b.cookie_fixo = f'{settings.SESSION_COOKIE_NAME}={c.cookies[settings.SESSION_COOKIE_NAME].value}'
+        self.b.cmd('Page.addScriptToEvaluateOnNewDocument', source=WS_FALSO)
+
+    def _medir(self):
+        return self.b.js("""(() => {
+            const w = document.documentElement.clientWidth;
+            const r = el => el ? Math.round(el.getBoundingClientRect().right) : null;
+            const vis = el => el && el.offsetParent !== null;
+            const mic = document.getElementById('micBtn'), send = document.getElementById('sendBtn');
+            return {w, mic: r(mic), send: vis(send) ? r(send) : null,
+                    main: r(document.querySelector('.chat-main')),
+                    largos: [...document.querySelectorAll('.chat-main *')]
+                        .filter(e => e.getBoundingClientRect().right > w + 1)
+                        .slice(0, 5).map(e => e.tagName + '.' + e.className)};
+        })()""")
+
+    def _conferir(self, rotulo):
+        m = self._medir()
+        self.assertLessEqual(m['main'], m['w'], f'{rotulo}: {m}')
+        self.assertLessEqual(m['mic'], m['w'], f'{rotulo}: {m}')
+        if m['send'] is not None:
+            self.assertLessEqual(m['send'], m['w'], f'{rotulo}: {m}')
+
+    def test_responder_mensagem_longa(self):
+        b = self.b
+        for largura in (1054, 760):
+            with self.subTest(largura=largura):
+                b.cmd('Emulation.setDeviceMetricsOverride', width=largura, height=1200,
+                      deviceScaleFactor=1, mobile=False)
+                b.ir(f'{self.live_server_url}/atendimento/conversation/{self.conv.id}/')
+                b.esperar("!!document.getElementById('micBtn')")
+                self._conferir('ao abrir')
+                b.js(f"document.querySelector('.msg[data-msg-id=\"{self.longa.id}\"] .msg-reply-btn').click()")
+                b.esperar("!!document.querySelector('.reply-bar.visible')")
+                self._conferir('respondendo')
+                b.js("const t=document.getElementById('msgInput'); t.value='teste'; "
+                     "t.dispatchEvent(new Event('input', {bubbles:true}))")
+                self._conferir('digitando')
