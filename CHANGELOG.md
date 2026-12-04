@@ -9,6 +9,11 @@ Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.0.0/).
 
 ### Corrigido
 
+- **Botões de enviar e de gravar áudio sumiam ao responder uma mensagem longa.** A barra
+  "Respondendo a…" mostra o texto citado numa linha só. A coluna do chat crescia até a largura
+  desse texto e empurrava o campo de mensagem para fora da tela. Agora a coluna do chat nunca
+  passa da largura da tela (`grid-template-columns: minmax(0, 1fr)` no `.chat-main`). Há um teste
+  no Chrome que cobre o caso (`ChatNaoEstouraLarguraNavegadorTest`).
 - **Mensagem enviada não aparecia no chamado.** O WhatsApp recebia, mas o chamado aberto não
   mostrava a resposta. A tela estava num chamado que outra pessoa já tinha encerrado, e o cliente
   tinha aberto um chamado novo no mesmo grupo. A resposta ia para o chamado encerrado. Agora a

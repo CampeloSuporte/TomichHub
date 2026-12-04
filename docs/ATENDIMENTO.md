@@ -459,6 +459,16 @@ aberto). A resposta da API traz `redirected_to` e a tela abre esse chamado. Sem
 chamado aberto no grupo, a mensagem fica no próprio chamado, como antes. Uma
 citação de mensagem do chamado anterior do mesmo grupo continua valendo.
 
+### Botões de enviar/áudio fora da tela ao responder *(04/12/2026)*
+
+O `.chat-main` é um grid. Sem `grid-template-columns`, a coluna fica `auto` e
+cresce até o conteúdo mais largo que não quebra linha. A barra "Respondendo a…"
+(`.reply-bar-texto`, nowrap) de uma mensagem longa deixava a coluna mais larga
+que a tela, e o microfone e o botão de enviar ficavam fora da tela. A coluna
+agora é `minmax(0, 1fr)`. Não remova essa regra. O teste
+`atendimento.tests_navegador.ChatNaoEstouraLarguraNavegadorTest` mede isso no
+Chrome em 1054 e 760 px.
+
 ## 📚 Arquivos Principais
 
 | Arquivo | Responsabilidade |
