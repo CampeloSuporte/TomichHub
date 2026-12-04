@@ -15,7 +15,7 @@ Plataforma de atendimento ao cliente integrada ao CRM, similar ao Chatwoot. Cent
 | Recurso | Descrição |
 |---------|-----------|
 | Dashboard | Estatísticas em tempo real de chamados abertos, resolvidos, agentes online |
-| Inbox | aba única **Atendimentos** (sem responsável + os meus; ver 2026-11-26) — **indicador de mensagem não lida** em tempo real |
+| Inbox | abas **Atendimentos** (sem responsável + os meus; ver 2026-11-26) e **Em Andamento** (todos os chamados ativos, para todos; ver 2026-12-04) — **indicador de mensagem não lida** em tempo real |
 | Chat | Visual estilo **WhatsApp Dark** — bolhas com rabicho, ✓✓ de enviado, campo em pílula; envio de mídia (pelo "+", colando imagem ou **arrastando o arquivo para o chat**), tags, transferência, terminal de hosts |
 | **Tarefas** | Board em 4 colunas com vinculação de conversas e lembretes automáticos |
 | **Contatos 1:1** | Além dos grupos, contato de telefone criado à mão — e a escolha de **quem atende** cada contato/grupo (ninguém marcado = atendimento geral) |
@@ -2659,11 +2659,27 @@ sidebar do `conversation_detail`): status `new/open/pending` **e** (`assigned_to
 - Assumir/responder já atribuía (`services.auto_assign_on_reply`) e disparava
   `conversation_reassigned` no WebSocket, que refaz a lista de todo mundo — é isso que faz o
   chamado sumir dos demais sem F5. Nada mudou nesse fluxo.
-- `?tab=mine` e `?tab=ongoing` (links salvos, JS em cache) caem na lista única; `?tab=task`
+- `?tab=mine` (link salvo, JS em cache) cai em "Atendimentos"; `?tab=ongoing` voltou em
+  2026-12-04 (seção abaixo); `?tab=task`
   (menu "Conversas em Tarefa") continua igual.
 - Item sem dono leva `data-sem-dono="1"`: o badge da aba conta a lista inteira, o badge do menu
   "Caixa de Entrada" segue contando só os sem responsável (`__syncOpenBadges`).
 - Teste: `AbaUnicaAtendimentosTest`.
+
+## Aba "Em Andamento" de volta (2026-12-04)
+
+**Pedido:** só aparecia a aba "Atendimentos"; a equipe quer ver os chamados em andamento de
+todo mundo.
+
+- Aba **Em Andamento** no Inbox (`?tab=ongoing`) e no sidebar de dentro do chamado, para
+  **todos** os atendentes (não só admin): `views._em_andamento` = status `new/open/pending` de
+  `conversations_visiveis` (respeita instância e contato restrito), de qualquer responsável.
+- "Atendimentos" continua sendo a fila de trabalho (sem dono + meus); nada mudou nela.
+- Abrir chamado de colega pela aba não o assume nem marca como lido
+  (`_marcar_mensagens_lidas` só marca para o dono).
+- Badge `#badge-ongoing` conta a própria lista (`__syncOpenBadges`); o do menu
+  "Caixa de Entrada" segue contando só `#tab-open[data-sem-dono]`.
+- Teste: `AbaUnicaAtendimentosTest.test_em_andamento_mostra_chamado_de_colega_para_todos`.
 
 ## Correção — lista lateral vazia + menu Auditoria (2026-11-26)
 

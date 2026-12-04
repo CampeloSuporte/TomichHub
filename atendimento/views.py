@@ -124,14 +124,27 @@ def _fila_do_atendente(qs, user):
     some da lista dos demais no refresh disparado por
     `conversation_reassigned`. Substitui as abas Assumidos / Abertos /
     Em Andamento (26/11/2026)."""
+    return _anotar_espera(qs.filter(status__in=ATIVOS).filter(
+        Q(assigned_to__isnull=True) | Q(assigned_to=user)
+    ))
+
+
+def _em_andamento(qs):
+    """Aba "Em Andamento" (04/12/2026): TODOS os chamados ativos da instância,
+    de qualquer atendente (e os sem responsável), para a equipe inteira
+    acompanhar o que está sendo atendido. Só leitura da fila — abrir o chamado
+    de um colega não marca as mensagens como lidas (_marcar_mensagens_lidas)
+    nem o tira dele; a aba "Atendimentos" continua sendo a fila de trabalho."""
+    return _anotar_espera(qs.filter(status__in=ATIVOS))
+
+
+def _anotar_espera(qs):
     from django.db.models import OuterRef, Subquery
     respostas = Message.objects.filter(
         conversation=OuterRef('pk'), sender_type__in=['agent', 'ai'], is_internal=False,
     ).order_by('-created_at').values('created_at')[:1]
     do_cliente = Message.objects.filter(conversation=OuterRef('pk'), sender_type='customer')
-    return qs.filter(status__in=ATIVOS).filter(
-        Q(assigned_to__isnull=True) | Q(assigned_to=user)
-    ).select_related('liberado_offline_de').annotate(
+    return qs.select_related('liberado_offline_de').annotate(
         # Tag "Cliente respondeu · aguardando há N min" (chamado com dono):
         # 1ª mensagem do cliente depois da última resposta do atendente/IA;
         # sem resposta nenhuma ainda, a 1ª mensagem do cliente.
@@ -348,9 +361,9 @@ def inbox(request):
     """Caixa de entrada — uma lista só ("Atendimentos", ver _fila_do_atendente)
     + a lista de "Conversas em Tarefa" (menu lateral)."""
     active_tab = request.GET.get('tab', 'open')
-    # ?tab=mine / ?tab=ongoing são das abas antigas (links salvos, JS em
-    # cache): caem na lista única.
-    if active_tab != 'task':
+    # ?tab=mine é da aba antiga (links salvos, JS em cache): cai em
+    # "Atendimentos". ?tab=ongoing voltou em 04/12/2026 ("Em Andamento").
+    if active_tab not in ('task', 'ongoing'):
         active_tab = 'open'
     search = request.GET.get('search', '')
 
@@ -366,11 +379,13 @@ def inbox(request):
         )
 
     open_qs    = _fila_do_atendente(base_qs, request.user).order_by('-last_message_at')
+    ongoing_qs = _em_andamento(base_qs).order_by('-last_message_at')
     task_qs    = base_qs.filter(is_task_conv=True, status__in=['new', 'open', 'pending']).order_by('-last_message_at')
 
     context = {
         **_base_ctx(request),
         'open_conversations':    open_qs,
+        'ongoing_conversations': ongoing_qs,
         'task_conversations':    task_qs,
         'active_tab': active_tab,
         'search': search,

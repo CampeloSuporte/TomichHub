@@ -7,6 +7,13 @@ Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.0.0/).
 
 ## [Não publicado] — 2026-12-04 (Atendimento: resposta em chamado já encerrado)
 
+### Adicionado
+
+- **Aba "Em Andamento" no Atendimento, para todos.** Ao lado de "Atendimentos", mostra todos os
+  chamados ativos da instância, de qualquer atendente, com o nome do responsável. A aba
+  "Atendimentos" continua igual (sem responsável + os meus). Abrir o chamado de um colega por ela
+  não o assume nem marca as mensagens como lidas. Ver `docs/ATENDIMENTO.md`.
+
 ### Corrigido
 
 - **Botões de enviar e de gravar áudio sumiam ao responder uma mensagem longa.** A barra

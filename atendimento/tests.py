@@ -1565,6 +1565,13 @@ class AbaUnicaAtendimentosTest(TestCase):
             HTTP_X_REQUESTED_WITH='XMLHttpRequest',
         ).content.decode()
 
+    @staticmethod
+    def _aba(html, tab):
+        """Só o pedaço da lista da aba (o chamado também aparece em
+        "Em Andamento")."""
+        prox = {'open': 'id="tab-ongoing"', 'ongoing': 'id="tab-task"'}[tab]
+        return html[html.index('id="tab-%s"' % tab):html.index(prox)]
+
     def test_sem_responsavel_chega_para_todos(self):
         marca = 'data-conv-id="%s"' % self.conv.id
         self.assertIn(marca, self._lista(self.lucas))
@@ -1575,8 +1582,8 @@ class AbaUnicaAtendimentosTest(TestCase):
         self.conv.assigned_to = self.lucas
         self.conv.save(update_fields=['assigned_to'])
         marca = 'data-conv-id="%s"' % self.conv.id
-        self.assertIn(marca, self._lista(self.lucas))
-        self.assertNotIn(marca, self._lista(self.ana))
+        self.assertIn(marca, self._aba(self._lista(self.lucas), 'open'))
+        self.assertNotIn(marca, self._aba(self._lista(self.ana), 'open'))
 
     def test_tag_novo_atendimento_so_sem_responsavel(self):
         html = self._lista(self.lucas)
@@ -1610,12 +1617,27 @@ class AbaUnicaAtendimentosTest(TestCase):
         self.assertIn('conv-aguardando" data-aberto-em="%d"' % int((agora - td(minutes=10)).timestamp()), html)
         self.assertNotIn('class="conv-novo" data-aberto-em', html)  # não é "novo atendimento"
 
-    def test_abas_antigas_caem_na_lista_unica(self):
+    def test_aba_antiga_mine_cai_em_atendimentos(self):
+        html = self._lista(self.ana, 'mine')
+        self.assertIn('data-conv-id="%s"' % self.conv.id, html)
+        self.assertIn('id="tab-open" class="conv-list inbox-tab-list" >', html)
+
+    def test_em_andamento_mostra_chamado_de_colega_para_todos(self):
+        """Aba "Em Andamento" (04/12/2026): o chamado assumido pelo Lucas some
+        de "Atendimentos" da Ana, mas aparece no "Em Andamento" dela."""
+        self.conv.assigned_to = self.lucas
+        self.conv.save(update_fields=['assigned_to'])
+        html = self._lista(self.ana, 'ongoing')
+        self.assertIn('Em Andamento', html)
         marca = 'data-conv-id="%s"' % self.conv.id
-        for tab in ('mine', 'ongoing'):
-            html = self._lista(self.ana, tab)
-            self.assertIn(marca, html)
-            self.assertNotIn('Em Andamento', html)
+        self.assertIn(marca, self._aba(html, 'ongoing'))
+        self.assertNotIn(marca, self._aba(html, 'open'))
+        self.assertIn('id="tab-ongoing" class="conv-list inbox-tab-list" >', html)
+        # encerrado não está em andamento
+        self.conv.status = 'resolved'
+        self.conv.save(update_fields=['status'])
+        html = self._lista(self.ana, 'ongoing')
+        self.assertNotIn(marca, html)
 
 
 class ListaDentroDoPainelTest(TestCase):
@@ -1652,7 +1674,8 @@ class ListaDentroDoPainelTest(TestCase):
                     self.pilha.pop()
 
         P().feed(html)
-        self.assertEqual(achou, [True])
+        # Uma vez em "Atendimentos" e outra em "Em Andamento" (04/12/2026).
+        self.assertEqual(achou, [True, True])
 
 
 class AuditoriaTest(TestCase):

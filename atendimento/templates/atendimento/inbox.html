@@ -19,9 +19,15 @@
     <div class="conv-tabs">
         {% comment %}Aba única (26/11/2026): sem responsável chega para todos;
         quem assume/responde fica com ele e o chamado some dos demais.{% endcomment %}
-        <button class="conv-tab {% if active_tab != 'task' %}active{% endif %}" onclick="switchInboxTab('open', this)">
+        <button class="conv-tab {% if active_tab == 'open' %}active{% endif %}" onclick="switchInboxTab('open', this)">
             Atendimentos
             <span class="conv-tab-badge" id="badge-open" {% if not open_conversations %}style="display:none"{% endif %}>{{ open_conversations|length }}</span>
+        </button>
+        {% comment %}Em Andamento (04/12/2026): todos os chamados ativos, de
+        qualquer atendente — a equipe toda acompanha.{% endcomment %}
+        <button class="conv-tab {% if active_tab == 'ongoing' %}active{% endif %}" onclick="switchInboxTab('ongoing', this)">
+            Em Andamento
+            <span class="conv-tab-badge" id="badge-ongoing" {% if not ongoing_conversations %}style="display:none"{% endif %}>{{ ongoing_conversations|length }}</span>
         </button>
     </div>
 </div>
@@ -29,10 +35,18 @@
     <input type="checkbox" id="selectAll"> <label for="selectAll">Selecionar todos</label>
 </div>
 
-{% comment %}── Lista única + lista de tarefas (menu lateral), troca é client-side ──{% endcomment %}
+{% comment %}── Atendimentos + Em Andamento + lista de tarefas (menu lateral), troca é client-side ──{% endcomment %}
 
 {% with convs=open_conversations tab_id="tab-open" empty_msg="Nenhum atendimento no momento" %}
-<div id="tab-open" class="conv-list inbox-tab-list" {% if active_tab == 'task' %}style="display:none"{% endif %}>
+<div id="tab-open" class="conv-list inbox-tab-list" {% if active_tab != 'open' %}style="display:none"{% endif %}>
+    {% for conv in convs %}{% include 'atendimento/_inbox_conv_item.html' %}{% empty %}
+    <div class="conv-empty"><i class="fas fa-inbox"></i><p>{{ empty_msg }}</p></div>
+    {% endfor %}
+</div>
+{% endwith %}
+
+{% with convs=ongoing_conversations tab_id="tab-ongoing" empty_msg="Nenhum chamado em andamento" %}
+<div id="tab-ongoing" class="conv-list inbox-tab-list" {% if active_tab != 'ongoing' %}style="display:none"{% endif %}>
     {% for conv in convs %}{% include 'atendimento/_inbox_conv_item.html' %}{% empty %}
     <div class="conv-empty"><i class="fas fa-inbox"></i><p>{{ empty_msg }}</p></div>
     {% endfor %}
