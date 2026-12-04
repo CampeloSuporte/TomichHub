@@ -643,6 +643,16 @@ def api_sync_all_connections(request):
     })
 
 
+def _conversa_para_envio(user, conversation):
+    """Desvia o envio de um chamado já encerrado para o chamado aberto do
+    mesmo grupo (ver ConversationService.conversa_para_envio). Devolve
+    (conversa, desviou)."""
+    destino = ConversationService.conversa_para_envio(conversation)
+    if destino.id == conversation.id or not pode_ver_conversation(user, destino):
+        return conversation, False
+    return destino, True
+
+
 @staff_required
 @require_http_methods(["POST"])
 def api_send_message(request, conversation_id):
@@ -651,6 +661,7 @@ def api_send_message(request, conversation_id):
         conversation = get_object_or_404(Conversation, id=conversation_id)
         if not pode_ver_conversation(request.user, conversation):
             return JsonResponse({'success': False, 'error': 'Conversa de outra instância.'}, status=403)
+        conversation, redirecionado = _conversa_para_envio(request.user, conversation)
         data = json.loads(request.body)
         message_text = data.get('message', '').strip()
         is_internal = bool(data.get('is_internal'))
@@ -684,6 +695,7 @@ def api_send_message(request, conversation_id):
                 'message_id': result,
                 'reply': Message.objects.get(id=result).citacao,
                 'newly_assigned': was_unassigned and conversation.assigned_to_id is not None,
+                'redirected_to': str(conversation.id) if redirecionado else None,
                 'assigned_to_name': (
                     conversation.assigned_to.get_full_name() or conversation.assigned_to.username
                 ) if conversation.assigned_to else None,
@@ -707,6 +719,7 @@ def api_send_media(request, conversation_id):
         conversation = get_object_or_404(Conversation, id=conversation_id)
         if not pode_ver_conversation(request.user, conversation):
             return JsonResponse({'success': False, 'error': 'Conversa de outra instância.'}, status=403)
+        conversation, redirecionado = _conversa_para_envio(request.user, conversation)
         data = json.loads(request.body)
 
         media_base64 = data.get('mediaBase64', '').strip()
@@ -732,6 +745,7 @@ def api_send_media(request, conversation_id):
                 'content': msg.content,
                 'reply': msg.citacao,
                 'newly_assigned': was_unassigned and conversation.assigned_to_id is not None,
+                'redirected_to': str(conversation.id) if redirecionado else None,
             })
         else:
             return JsonResponse({'success': False, 'error': result}, status=400)

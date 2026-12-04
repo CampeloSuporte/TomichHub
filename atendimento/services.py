@@ -1828,6 +1828,36 @@ class ConversationService:
         return conv
 
     @staticmethod
+    def conversa_para_envio(conversation: Conversation) -> Conversation:
+        """Chamado onde a resposta do atendente deve ser gravada.
+
+        Se a tela ainda mostra um chamado que outra pessoa já encerrou e,
+        nesse meio tempo, o cliente escreveu e abriu um chamado novo do mesmo
+        grupo, gravar no encerrado deixa a resposta invisível: o WhatsApp
+        recebe, mas o chamado aberto não mostra (04/12/2026, TOMICH - DSTECH:
+        #2354 fechado às 09:17, #2417 aberto às 09:19, 3 respostas foram
+        para o #2354). Nesse caso devolve o chamado aberto; senão, o próprio.
+        """
+        if conversation.status not in ("resolved", "closed") or conversation.is_task_conv:
+            return conversation
+        abertos = ("new", "open", "pending")
+        destino = conversation.merged_into
+        if destino is not None and destino.status in abertos:
+            return destino
+        if conversation.group_id:
+            destino = (
+                Conversation.objects
+                .filter(group_id=conversation.group_id, status__in=abertos,
+                        is_task_conv=False, merged_into__isnull=True)
+                .exclude(id=conversation.id)
+                .order_by("-last_message_at")
+                .first()
+            )
+            if destino is not None:
+                return destino
+        return conversation
+
+    @staticmethod
     def process_webhook(data: Dict) -> Dict:
         """
         Processa evento recebido da Evolution API v2.
@@ -2580,6 +2610,11 @@ class ConversationService:
         if not reply_to_id:
             return True, None, ''
         alvo = Message.objects.filter(id=reply_to_id, conversation=conversation).first()
+        if not alvo and conversation.group_id:
+            # Mesmo chat do WhatsApp, chamado anterior: acontece quando o
+            # envio foi desviado do chamado encerrado (conversa_para_envio).
+            alvo = Message.objects.filter(
+                id=reply_to_id, conversation__group_id=conversation.group_id).first()
         if not alvo:
             return False, None, 'A mensagem citada não é desta conversa.'
         pode, motivo = ConversationService.pode_responder(alvo, is_internal)

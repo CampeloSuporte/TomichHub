@@ -864,6 +864,77 @@ class AutoAtribuicaoAoResponderTest(TestCase):
         self.assertFalse(resp2.json()['newly_assigned'])
 
 
+class EnvioEmChamadoEncerradoTest(TestCase):
+    """Tela parada num chamado que outra pessoa encerrou, enquanto o cliente
+    abriu outro do mesmo grupo: a resposta ia para o encerrado e não
+    aparecia no aberto (TOMICH - DSTECH, 04/12/2026)."""
+
+    def setUp(self):
+        self.antiga = _criar_conversa()
+        self.antiga.status = 'closed'
+        self.antiga.closed_at = timezone.now()
+        self.antiga.save(update_fields=['status', 'closed_at'])
+        self.nova = Conversation.objects.create(group=self.antiga.group, status='open')
+        self.agent = _criar_agente_staff('ana')
+        self.client.force_login(self.agent)
+
+    @mock.patch('atendimento.services.EvolutionAPIClient')
+    def test_texto_vai_para_o_chamado_aberto(self, mock_client_cls):
+        mock_client_cls.return_value.send_text.return_value = (True, 'remote-1')
+        url = reverse('atendimento:api_send_message', args=[self.antiga.id])
+        resp = self.client.post(url, json.dumps({'message': 'olá'}), content_type='application/json')
+
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(resp.json()['redirected_to'], str(self.nova.id))
+        msg = Message.objects.get(id=resp.json()['message_id'])
+        self.assertEqual(msg.conversation_id, self.nova.id)
+        self.antiga.refresh_from_db()
+        self.assertEqual(self.antiga.status, 'closed')
+
+    @mock.patch('atendimento.services._save_media_file', return_value='/media/atendimento/media/fake.jpg')
+    @mock.patch('atendimento.services.EvolutionAPIClient')
+    def test_midia_vai_para_o_chamado_aberto(self, mock_client_cls, _mock_save):
+        mock_client_cls.return_value.send_media.return_value = (True, 'WAMID')
+        url = reverse('atendimento:api_send_media', args=[self.antiga.id])
+        resp = self.client.post(url, json.dumps({
+            'mediaBase64': base64.b64encode(b'x').decode(), 'mediaType': 'image', 'fileName': 'f.jpg',
+        }), content_type='application/json')
+
+        self.assertEqual(resp.json()['redirected_to'], str(self.nova.id))
+        self.assertEqual(Message.objects.get(id=resp.json()['message_id']).conversation_id, self.nova.id)
+
+    @mock.patch('atendimento.services.EvolutionAPIClient')
+    def test_citacao_do_chamado_anterior_continua_valendo(self, mock_client_cls):
+        mock_client_cls.return_value.send_text.return_value = (True, 'remote-1')
+        citada = Message.objects.create(conversation=self.antiga, sender_type='customer',
+                                        content='pergunta', external_id='EXT1')
+        url = reverse('atendimento:api_send_message', args=[self.antiga.id])
+        resp = self.client.post(url, json.dumps({'message': 'resposta', 'reply_to': str(citada.id)}),
+                                content_type='application/json')
+
+        self.assertTrue(resp.json()['success'], resp.json())
+        self.assertEqual(Message.objects.get(id=resp.json()['message_id']).reply_to_id, citada.id)
+
+    @mock.patch('atendimento.services.EvolutionAPIClient')
+    def test_sem_chamado_aberto_grava_no_proprio(self, mock_client_cls):
+        mock_client_cls.return_value.send_text.return_value = (True, 'remote-1')
+        self.nova.status = 'closed'
+        self.nova.save(update_fields=['status'])
+        url = reverse('atendimento:api_send_message', args=[self.antiga.id])
+        resp = self.client.post(url, json.dumps({'message': 'olá'}), content_type='application/json')
+
+        self.assertIsNone(resp.json()['redirected_to'])
+        self.assertEqual(Message.objects.get(id=resp.json()['message_id']).conversation_id, self.antiga.id)
+
+    @mock.patch('atendimento.services.EvolutionAPIClient')
+    def test_chamado_aberto_nao_desvia(self, mock_client_cls):
+        mock_client_cls.return_value.send_text.return_value = (True, 'remote-1')
+        url = reverse('atendimento:api_send_message', args=[self.nova.id])
+        resp = self.client.post(url, json.dumps({'message': 'olá'}), content_type='application/json')
+
+        self.assertIsNone(resp.json()['redirected_to'])
+
+
 class NotaInternaTest(TestCase):
     """Nota interna (toggle "Comentário Interno" do chat) não podia vazar pro
     WhatsApp do cliente. `is_internal` chegava do front até `api_send_message`

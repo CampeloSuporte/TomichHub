@@ -1622,6 +1622,7 @@
             if (d.success) {
                 clearMedia();
                 cancelarResposta();
+                if (d.redirected_to) { _irParaChamadoAberto(d.redirected_to); return; }
                 if (!_renderedIds.has(String(d.message_id))) {
                     renderMessage({id:d.message_id,content:d.content,sender_type:'agent',sender_name:'',message_type:mediaType,reply:d.reply,created_at:new Date().toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'})});
                 }
@@ -2683,6 +2684,7 @@
                                  reply_to: citando ? citando.id : null})
         }).then(function(r){ return r.json(); }).then(function(d){
             if (d.success) {
+                if (d.redirected_to) { _irParaChamadoAberto(d.redirected_to); return; }
                 /* WebSocket já renderizou — se não, renderiza aqui como fallback */
                 if (!_renderedIds.has(String(d.message_id))) {
                     renderMessage({
@@ -2707,6 +2709,18 @@
         }).finally(function(){
             isSending = false;
         });
+    }
+
+    /* O chamado desta tela já tinha sido encerrado e o cliente abriu outro:
+       o servidor gravou a mensagem no chamado aberto (redirected_to). Fica
+       aqui, nesta tela encerrada, a mensagem não apareceria em lugar nenhum
+       que a pessoa esteja olhando — então abre o chamado certo. */
+    function _irParaChamadoAberto(convId) {
+        var url = '{% url "atendimento:conversation_detail" "00000000-0000-0000-0000-000000000000" %}'
+                  .replace('00000000-0000-0000-0000-000000000000', convId);
+        if (typeof window.__refreshConvPanel === 'function') window.__refreshConvPanel();
+        if (typeof window.loadPage === 'function') window.loadPage(url, true);
+        else window.location.href = url;
     }
 
     /* Chamado quando o backend responde newly_assigned: a conversa acabou de

@@ -5,6 +5,19 @@ Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.0.0/).
 
 ---
 
+## [Não publicado] — 2026-12-04 (Atendimento: resposta em chamado já encerrado)
+
+### Corrigido
+
+- **Mensagem enviada não aparecia no chamado.** O WhatsApp recebia, mas o chamado aberto não
+  mostrava a resposta. A tela estava num chamado que outra pessoa já tinha encerrado, e o cliente
+  tinha aberto um chamado novo no mesmo grupo. A resposta ia para o chamado encerrado. Agora a
+  mensagem (texto ou mídia) vai para o chamado aberto do grupo, e a tela abre esse chamado. Sem
+  chamado aberto no grupo, nada muda. As 3 respostas de hoje no TOMICH - DSTECH foram movidas do
+  #2354 para o #2417. Ver `docs/ATENDIMENTO.md`.
+
+---
+
 ## [Não publicado] — 2026-12-03 (OpenVPN: .ovpn já vem com usuário e senha)
 
 ### Corrigido
