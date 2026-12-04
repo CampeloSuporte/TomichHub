@@ -890,6 +890,11 @@ class EnvioEmChamadoEncerradoTest(TestCase):
         self.assertEqual(msg.conversation_id, self.nova.id)
         self.antiga.refresh_from_db()
         self.assertEqual(self.antiga.status, 'closed')
+        # "Quem responde assume" vale no chamado aberto, não no encerrado.
+        self.nova.refresh_from_db()
+        self.assertEqual(self.nova.assigned_to, self.agent)
+        self.assertIsNone(self.antiga.assigned_to_id)
+        self.assertTrue(resp.json()['newly_assigned'])
 
     @mock.patch('atendimento.services._save_media_file', return_value='/media/atendimento/media/fake.jpg')
     @mock.patch('atendimento.services.EvolutionAPIClient')
