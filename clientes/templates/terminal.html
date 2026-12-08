@@ -59,6 +59,21 @@
             padding: 6px 10px 3px; font-size: 9px; color: rgba(88,166,255,.18);
             text-transform: uppercase; letter-spacing: 1px; font-weight: 700;
         }
+        /* Pastas por função do equipamento */
+        .host-folder-head {
+            display: flex; align-items: center; gap: 6px; padding: 6px 8px;
+            cursor: pointer; user-select: none; border-bottom: 1px solid rgba(255,255,255,.04);
+            font-family: 'Inter',sans-serif; font-size: 11px; font-weight: 600; color: #c9d1d9;
+        }
+        .host-folder-head:hover { background: rgba(255,255,255,.03); }
+        .host-folder-caret { width: 10px; font-size: 9px; color: #7d8590; transition: transform .15s; flex-shrink: 0; }
+        .host-folder.aberta .host-folder-caret { transform: rotate(90deg); }
+        .host-folder-icon { font-size: 12px; flex-shrink: 0; }
+        .host-folder-nome { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-transform: uppercase; letter-spacing: .4px; }
+        .host-folder-count { font-size: 9px; color: #7d8590; background: rgba(255,255,255,.05); border-radius: 8px; padding: 1px 6px; flex-shrink: 0; }
+        .host-folder-body { display: none; }
+        .host-folder.aberta .host-folder-body { display: block; }
+        .host-folder-body .host-item { padding-left: 22px; }
         .host-item {
             padding: 6px 10px; cursor: pointer; border-bottom: 1px solid rgba(255,255,255,.04);
             display: flex; align-items: center; gap: 6px;
@@ -3457,6 +3472,11 @@
         const listEl    = document.getElementById('hostList');
         const searchEl  = document.getElementById('hostSearchInput');
         let allHosts    = [];   // [{id, tipo, host, porta, protocolo, cliente_nome, funcao}, ...]
+        // Pastas = função do equipamento; abertas lembradas por cliente+função
+        const SEM_FUNCAO = 'Sem função';
+        const PASTAS_KEY = 'crm_terminal_pastas_abertas';
+        let pastasAbertas = {};
+        try { pastasAbertas = JSON.parse(localStorage.getItem(PASTAS_KEY) || '{}') || {}; } catch (e) {}
         // No celular o menu de hosts começa escondido — some espaço ao terminal
         let sidebarOpen = !isMobile();
         sidebar.classList.toggle('collapsed', !sidebarOpen);
@@ -3491,42 +3511,77 @@
                 return;
             }
 
-            // Agrupar por cliente
+            // Agrupar por cliente → pasta (função do equipamento)
             const groups = {};
             filtered.forEach(h => {
-                if (!groups[h.cliente_nome]) groups[h.cliente_nome] = [];
-                groups[h.cliente_nome].push(h);
+                const pasta = (h.funcao || '').trim() || SEM_FUNCAO;
+                const g = groups[h.cliente_nome] || (groups[h.cliente_nome] = {});
+                (g[pasta] || (g[pasta] = [])).push(h);
             });
 
+            const clientes = Object.keys(groups).sort();
             let html = '';
-            Object.keys(groups).sort().forEach(cliente => {
+            clientes.forEach(cliente => {
                 html += `<div class="host-group-label">${_esc(cliente)}</div>`;
-                groups[cliente].forEach(h => {
-                    const proto   = h.protocolo.toUpperCase();
-                    const cls     = proto === 'SSH' ? '' : ' telnet';
-                    const clickFn = h.winbox ? `toggleWbxExpand(${h.id})` : `abrirHostSidebar(${h.id})`;
-                    const wbxBadge = h.winbox ? `<span class="host-badge-wbx">WBX</span>` : '';
+                const pastas = Object.keys(groups[cliente]).sort((a, b) => {
+                    if (a === SEM_FUNCAO) return 1;
+                    if (b === SEM_FUNCAO) return -1;
+                    return a.localeCompare(b, 'pt-BR');
+                });
+                pastas.forEach(pasta => {
+                    const chave = cliente + '||' + pasta;
+                    // Filtrando: tudo aberto para mostrar o que bateu
+                    const aberta = q ? true : !!pastasAbertas[chave];
+                    const lista = groups[cliente][pasta];
                     html += `
-                    <div class="host-item${h.winbox ? '' : ''}" id="hostItem-${h.id}"
-                         onclick="${clickFn}"
-                         title="${_esc(h.tipo)} — ${_esc(h.host)}:${h.porta}${h.winbox ? ' | Winbox:'+h.winbox : ''}">
-                        <div class="host-dot"></div>
-                        <div class="host-info">
-                            <div class="host-name">${_esc(h.tipo)}</div>
-                            <div class="host-addr">${_esc(h.host)}:${h.porta}</div>
+                    <div class="host-folder${aberta ? ' aberta' : ''}" data-chave="${_esc(chave)}">
+                        <div class="host-folder-head" onclick="toggleHostFolder(this)" title="${_esc(pasta)}">
+                            <span class="host-folder-caret">▶</span>
+                            <span class="host-folder-icon">📁</span>
+                            <span class="host-folder-nome">${_esc(pasta)}</span>
+                            <span class="host-folder-count">${lista.length}</span>
                         </div>
-                        <span class="host-proto${cls}">${proto}</span>
-                        ${wbxBadge}
-                    </div>
-                    ${h.winbox ? `
-                    <div class="host-wbx-expand" id="wbxExp-${h.id}">
-                        <button class="btn-wbx ssh" onclick="event.stopPropagation();abrirHostSidebar(${h.id})">⌨ SSH</button>
-                        <button class="btn-wbx wbx" onclick="event.stopPropagation();abrirWinbox(${h.id})">🖥 Winbox</button>
-                    </div>` : ''}`;
+                        <div class="host-folder-body">${lista.map(_hostItemHtml).join('')}</div>
+                    </div>`;
                 });
             });
             listEl.innerHTML = html;
         }
+
+        function _hostItemHtml(h) {
+            const proto   = h.protocolo.toUpperCase();
+            const cls     = proto === 'SSH' ? '' : ' telnet';
+            const clickFn = h.winbox ? `toggleWbxExpand(${h.id})` : `abrirHostSidebar(${h.id})`;
+            const wbxBadge = h.winbox ? `<span class="host-badge-wbx">WBX</span>` : '';
+            return `
+            <div class="host-item" id="hostItem-${h.id}"
+                 onclick="${clickFn}"
+                 title="${_esc(h.tipo)} — ${_esc(h.host)}:${h.porta}${h.winbox ? ' | Winbox:'+h.winbox : ''}">
+                <div class="host-dot"></div>
+                <div class="host-info">
+                    <div class="host-name">${_esc(h.tipo)}</div>
+                    <div class="host-addr">${_esc(h.host)}:${h.porta}</div>
+                </div>
+                <span class="host-proto${cls}">${proto}</span>
+                ${wbxBadge}
+            </div>
+            ${h.winbox ? `
+            <div class="host-wbx-expand" id="wbxExp-${h.id}">
+                <button class="btn-wbx ssh" onclick="event.stopPropagation();abrirHostSidebar(${h.id})">⌨ SSH</button>
+                <button class="btn-wbx wbx" onclick="event.stopPropagation();abrirWinbox(${h.id})">🖥 Winbox</button>
+            </div>` : ''}`;
+        }
+
+        // ── Abrir/fechar pasta (estado lembrado no navegador) ──
+        window.toggleHostFolder = function(head) {
+            const pasta = head.parentElement;
+            const aberta = pasta.classList.toggle('aberta');
+            // Durante o filtro tudo vem aberto; não grava esse estado forçado
+            if (searchEl.value.trim()) return;
+            const chave = pasta.dataset.chave;
+            if (aberta) pastasAbertas[chave] = 1; else delete pastasAbertas[chave];
+            try { localStorage.setItem(PASTAS_KEY, JSON.stringify(pastasAbertas)); } catch (e) {}
+        };
 
         function _esc(s) {
             return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
