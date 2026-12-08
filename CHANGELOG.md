@@ -5,6 +5,15 @@ Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.0.0/).
 
 ---
 
+## [Não publicado] — 2026-12-08 (Terminal: hosts em pastas por função)
+
+### Adicionado
+
+- **Hosts do Terminal SSH em pastas.** No menu lateral "Hosts SSH", os hosts de cada cliente ficam
+  em pastas pela função do equipamento (BRAS, CGNAT, BORDA…), com contagem; "Sem função" por
+  último. Clique abre/fecha, e as pastas abertas ficam lembradas no navegador. O filtro abre as
+  pastas com resultado. Ver `docs/TERMINAL_HOSTS_PASTAS.md`.
+
 ## [Não publicado] — 2026-12-04 (Atendimento: resposta em chamado já encerrado)
 
 ### Adicionado
