@@ -13,6 +13,11 @@ Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.0.0/).
   em pastas pela função do equipamento (BRAS, CGNAT, BORDA…), com contagem; "Sem função" por
   último. Clique abre/fecha, e as pastas abertas ficam lembradas no navegador. O filtro abre as
   pastas com resultado. Ver `docs/TERMINAL_HOSTS_PASTAS.md`.
+- **Alerta de "Copiado para a área de transferência" no Terminal.** Ao selecionar texto e clicar
+  com o botão direito, aparece um alerta no topo com o começo do texto copiado. Ver
+  `docs/TERMINAL_ALERTAS.md`.
+- **Alerta de conexão perdida no Terminal.** Se a sessão com o host cai, aparece um alerta
+  vermelho com o host e o botão "↻ Reconectar", e a aba fica marcada até voltar.
 
 ## [Não publicado] — 2026-12-04 (Atendimento: resposta em chamado já encerrado)
 

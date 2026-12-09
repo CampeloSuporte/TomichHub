@@ -739,6 +739,36 @@
         .wiki-toast.visivel { opacity: 1; transform: translateY(0); }
         .wiki-toast.erro { border-color: #ff5555; color: #ff5555; }
         .wiki-toast.vars { border-color: #ffa500; color: #ffa500; }
+        /* Alertas do terminal (copiado / conexão perdida) — topo, bem visíveis */
+        #termAlertas {
+            position: fixed; top: 64px; left: 50%; transform: translateX(-50%);
+            z-index: 100000; display: flex; flex-direction: column; gap: 8px;
+            width: min(440px, calc(100vw - 24px)); pointer-events: none;
+        }
+        .term-alerta {
+            pointer-events: auto; display: flex; align-items: flex-start; gap: 10px;
+            background: #161b22; border: 1px solid #3fb950; border-left-width: 4px;
+            border-radius: 6px; padding: 10px 12px; box-shadow: 0 8px 24px rgba(0,0,0,.55);
+            font-family: 'Inter',sans-serif; color: #e6edf3;
+            opacity: 0; transform: translateY(-8px); transition: opacity .18s, transform .18s;
+        }
+        .term-alerta.visivel { opacity: 1; transform: translateY(0); }
+        .term-alerta.erro { border-color: #ff5555; background: #1f1416; }
+        .term-alerta-icone { font-size: 18px; line-height: 1; flex-shrink: 0; }
+        .term-alerta-corpo { flex: 1; min-width: 0; }
+        .term-alerta-titulo { font-size: 13px; font-weight: 700; color: #3fb950; }
+        .term-alerta.erro .term-alerta-titulo { color: #ff6b6b; }
+        .term-alerta-msg { font-size: 11px; color: #9da7b3; margin-top: 3px; word-break: break-word; }
+        .term-alerta-msg code { font-family: monospace; color: #c9d1d9; background: rgba(255,255,255,.05); padding: 1px 4px; border-radius: 3px; }
+        .term-alerta-acoes { display: flex; gap: 6px; margin-top: 8px; }
+        .term-alerta-acoes button {
+            font-family: 'Inter',sans-serif; font-size: 11px; font-weight: 600; cursor: pointer;
+            padding: 4px 10px; border-radius: 4px; border: 1px solid #30363d; background: #21262d; color: #e6edf3;
+        }
+        .term-alerta-acoes button.primario { border-color: #3fb950; color: #3fb950; background: rgba(63,185,80,.08); }
+        .term-alerta-fechar { background: none; border: none; color: #7d8590; cursor: pointer; font-size: 14px; line-height: 1; padding: 0 2px; }
+        .term-alerta-fechar:hover { color: #e6edf3; }
+        .terminal-tab.conexao-perdida { box-shadow: inset 0 -2px 0 #ff5555; }
 
         /* ═══════════════════════════════════════
            RESPONSIVO MOBILE
@@ -1654,6 +1684,7 @@
     </div>
 
     <div id="wikiToast" class="wiki-toast"></div>
+    <div id="termAlertas" role="status" aria-live="assertive"></div>
 
     <script src="/static/js/xterm.min.js"></script>
     <script src="/static/js/xterm-addon-fit.min.js"></script>
@@ -1791,6 +1822,82 @@
         el.classList.add('visivel');
         clearTimeout(_toastTimer);
         _toastTimer = setTimeout(() => el.classList.remove('visivel'), 2800);
+    }
+
+    // ============================================================
+    // ALERTAS DO TERMINAL — copiado / conexão perdida
+    // ============================================================
+    // id identifica o alerta: repetir o id troca o anterior (não empilha).
+    // duracao 0 = fica até fechar (ou até fecharAlertaTerminal(id)).
+    const _alertaTimers = {};
+    function alertaTerminal({ id, tipo, icone, titulo, msgHtml, acoes, duracao }) {
+        const box = document.getElementById('termAlertas'); if (!box) return;
+        fecharAlertaTerminal(id, true);
+        const el = document.createElement('div');
+        el.className = 'term-alerta' + (tipo ? ` ${tipo}` : '');
+        el.dataset.id = id;
+        el.innerHTML = `
+            <div class="term-alerta-icone">${icone || ''}</div>
+            <div class="term-alerta-corpo">
+                <div class="term-alerta-titulo">${escStr(titulo)}</div>
+                ${msgHtml ? `<div class="term-alerta-msg">${msgHtml}</div>` : ''}
+                ${acoes && acoes.length ? `<div class="term-alerta-acoes">${acoes.map((a, i) =>
+                    `<button type="button" data-i="${i}" class="${a.primario ? 'primario' : ''}">${escStr(a.label)}</button>`).join('')}</div>` : ''}
+            </div>
+            <button type="button" class="term-alerta-fechar" title="Fechar">✕</button>`;
+        el.querySelector('.term-alerta-fechar').onclick = () => fecharAlertaTerminal(id);
+        el.querySelectorAll('.term-alerta-acoes button').forEach(b => {
+            b.onclick = () => { fecharAlertaTerminal(id); acoes[+b.dataset.i].onClick(); };
+        });
+        box.appendChild(el);
+        void el.offsetWidth;
+        el.classList.add('visivel');
+        if (duracao) _alertaTimers[id] = setTimeout(() => fecharAlertaTerminal(id), duracao);
+    }
+
+    function fecharAlertaTerminal(id, imediato) {
+        clearTimeout(_alertaTimers[id]); delete _alertaTimers[id];
+        document.querySelectorAll('#termAlertas .term-alerta').forEach(el => {
+            if (el.dataset.id !== id) return;
+            if (imediato) { el.remove(); return; }
+            el.classList.remove('visivel');
+            setTimeout(() => el.remove(), 200);
+        });
+    }
+
+    // Conexão com o host caiu com a aba aberta: alerta fixo + aba marcada.
+    // Com a página em segundo plano, também notificação do sistema (se já permitida).
+    function alertarConexaoPerdida(terminalId, tObj, detalhe) {
+        const a = tObj.acesso || {};
+        const nome = `${a.tipo || 'Host'}${a.host ? ' — ' + a.host : ''}`;
+        const tab = document.getElementById(`tab-${terminalId}`);
+        if (tab) tab.classList.add('conexao-perdida');
+        alertaTerminal({
+            id: `desc-${terminalId}`, tipo: 'erro', icone: '🔌', duracao: 0,
+            titulo: 'Conexão perdida com o host',
+            msgHtml: `<b>${escStr(nome)}</b>${detalhe ? `<br>${escStr(detalhe)}` : ''}`,
+            acoes: [
+                { label: '↻ Reconectar', primario: true, onClick: () => {
+                    if (!terminalManager.terminals.has(terminalId)) return;
+                    terminalManager.ativarTerminal(terminalId);
+                    reconectarTerminalAtivo();
+                } },
+                { label: 'Ir para a aba', onClick: () => {
+                    if (terminalManager.terminals.has(terminalId)) terminalManager.ativarTerminal(terminalId);
+                } },
+            ],
+        });
+        try {
+            if (document.hidden && 'Notification' in window && Notification.permission === 'granted') {
+                new Notification('Conexão perdida com o host', { body: nome, tag: `crm-term-${terminalId}` });
+            }
+        } catch (_) {}
+    }
+
+    function limparAlertaConexao(terminalId) {
+        fecharAlertaTerminal(`desc-${terminalId}`);
+        const tab = document.getElementById(`tab-${terminalId}`);
+        if (tab) tab.classList.remove('conexao-perdida');
     }
 
     // ============================================================
@@ -2727,6 +2834,11 @@
                         if (data.shared) tObj.viewers = [];
                         const tab = document.getElementById(`tab-${terminalId}`);
                         if (tab) tab.querySelector('.terminal-tab-status').classList.add('connected');
+                        if (tObj._conexaoPerdida) {
+                            tObj._conexaoPerdida = false;
+                            limparAlertaConexao(terminalId);
+                            mostrarToast('✓ Reconectado');
+                        }
                         // Re-sincroniza o tamanho do PTY agora que o shell do host já existe
                         // (o fit no onopen pode ter rodado antes do painel ter layout final).
                         try { tObj.fitAddon.fit(); } catch(e) {}
@@ -2749,6 +2861,8 @@
                             const tabEnc = document.getElementById(`tab-${terminalId}`);
                             if (tabEnc) tabEnc.querySelector('.terminal-tab-status').classList.remove('connected');
                             tObj.terminal.writeln('\x1b[33m⚠ ' + data.message + '\x1b[0m\n');
+                            tObj._conexaoPerdida = true;
+                            alertarConexaoPerdida(terminalId, tObj, data.message);
                         } else {
                             tObj.terminal.writeln('\x1b[31m✕ ERRO: ' + data.message + '\x1b[0m\n');
                         }
@@ -2784,7 +2898,16 @@
                     }
                 };
                 tObj.socket.onerror = () => tObj.terminal.writeln('\x1b[31m✕ Erro na conexão\x1b[0m\n');
-                tObj.socket.onclose = () => {
+                tObj.socket.onclose = ev => {
+                    // Caiu com a sessão no ar (rede, servidor reiniciando...). Fechar a aba
+                    // ou clicar em Reconectar troca/remove o socket antes — aí não alerta.
+                    const sockAtual = ev.target === tObj.socket && this.terminals.has(terminalId);
+                    if (sockAtual && tObj.connected) {
+                        tObj._conexaoPerdida = true;
+                        const vaiTentar = !tObj.hadSshError && tObj.wsRetries < this.maxRetries;
+                        alertarConexaoPerdida(terminalId, tObj,
+                            vaiTentar ? 'A conexão com o servidor caiu — tentando reconectar…' : 'A conexão com o servidor caiu.');
+                    }
                     tObj.connected = false;
                     // Não reconectar se houve erro SSH explícito (ex: senha errada,
                     // timeout, host inativo) — evita loop de tentativas repetidas.
@@ -2803,6 +2926,7 @@
             tObj.pane.remove();
             const tab = document.getElementById(`tab-${terminalId}`); if (tab) tab.remove();
             this.terminals.delete(terminalId);
+            fecharAlertaTerminal(`desc-${terminalId}`, true);
             if (this.split && this.splitPanes.includes(terminalId)) {
                 // Fechou uma das metades: entra outro terminal no lugar; sem outro, volta a tela única
                 const substituto = Array.from(this.terminals.keys()).find(id => !this.splitPanes.includes(id));
@@ -2868,8 +2992,20 @@
 
     function copiarSelecao(tObj, avisar) {
         if (!tObj || !tObj.terminal || !tObj.terminal.hasSelection()) return false;
-        escreverClipboard(tObj.terminal.getSelection(), tObj);
-        if (avisar) mostrarToast('⎘ Seleção copiada');
+        const texto = tObj.terminal.getSelection();
+        escreverClipboard(texto, tObj);
+        if (avisar) {
+            const linhas = texto.split(/\r?\n/).length;
+            const amostra = texto.replace(/\s+/g, ' ').trim();
+            const curta = amostra.length > 70 ? amostra.slice(0, 70) + '…' : amostra;
+            alertaTerminal({
+                id: 'copiado', icone: '📋', duracao: 2200,
+                titulo: 'Copiado para a área de transferência',
+                msgHtml: `<code>${escStr(curta)}</code>` +
+                    ` · ${texto.length} caractere${texto.length === 1 ? '' : 's'}` +
+                    (linhas > 1 ? `, ${linhas} linhas` : ''),
+            });
+        }
         return true;
     }
 
