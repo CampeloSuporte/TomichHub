@@ -386,6 +386,7 @@
 | **[PERMISSOES_CONSULTOR.md](PERMISSOES_CONSULTOR.md)** | Escopo do Consultor no painel de Segurança |
 | **[HOSTS_POR_USUARIO.md](HOSTS_POR_USUARIO.md)** | Quais hosts do cliente cada login de portal enxerga — por host (`UsuarioAcesso`) ou por função (`UsuarioFuncao`) |
 | **[TERMINAL_HOSTS_PASTAS.md](TERMINAL_HOSTS_PASTAS.md)** | Menu de hosts do Terminal SSH agrupado em pastas por função do equipamento |
+| **[TERMINAL_ALERTAS.md](TERMINAL_ALERTAS.md)** | Terminal SSH: alerta de texto copiado (botão direito) e de conexão perdida com o host |
 
 ---
 
