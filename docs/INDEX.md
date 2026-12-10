@@ -2,6 +2,17 @@
 
 ## 🔥 Implementações Recentes
 
+### Looking Glass: histórico BGP e vazamento — 10/12/2026
+
+- ✅ Aba "Histórico / Vazamento": bgp-state + bgp-updates do RIPE RIS reaplicados minuto a minuto, do prefixo e dos sub-blocos até /24
+- ✅ Veredito: sequestro (origem + RPKI), vazamento (vale entre Tier‑1 / upstream novo) ou mais específico transitório
+- ✅ Validado com o caso do AS262784: os 5 eventos do relatório e mais 2
+
+| Documento | O que cobre |
+|---|---|
+| **[LG_HISTORICO_VAZAMENTO.md](LG_HISTORICO_VAZAMENTO.md)** | Chamadas do RIPEstat, regras de classificação, limites, desempenho e validação ao vivo |
+| **[../SISTEMA.md](../SISTEMA.md)** | Seção "Ferramentas de Rede → Looking Glass": quatro abas |
+
 ### Limite de memória — 13/11/2026
 
 - ✅ Relatório do travamento da VM por falta de memória (12:25–13:11)

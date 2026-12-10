@@ -20,6 +20,7 @@ urlpatterns = [
     path('ferramentas/lg/asn/', views.lg_asn_info, name='lg_asn_info'),
     path('ferramentas/lg/irr/', views.lg_irr_filtro, name='lg_irr_filtro'),
     path('ferramentas/lg/as-set/', views.lg_as_set, name='lg_as_set'),
+    path('ferramentas/lg/historico/', views.lg_historico, name='lg_historico'),
     path('ferramentas/geo/', views.geo_consulta, name='geo_consulta'),
     path('ferramentas/geo/buscar/', views.geo_consulta_buscar, name='geo_consulta_buscar'),
     path('ferramentas/geo/atualizar/', views.geo_atualizar, name='geo_atualizar'),

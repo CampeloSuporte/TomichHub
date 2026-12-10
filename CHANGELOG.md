@@ -5,6 +5,19 @@ Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.0.0/).
 
 ---
 
+## [Não publicado] — 2026-12-10 (Looking Glass: histórico BGP e vazamento de rota)
+
+### Adicionado
+
+- **Aba "Histórico / Vazamento" na Pesquisa Looking Glass.** Informe o prefixo e o período (até 7
+  dias, hora de Brasília): o CRM busca no RIPE RIS a tabela BGP no início e todos os anúncios e
+  retiradas do período, do prefixo e dos sub-blocos até /24, e mostra minuto a minuto quantos
+  coletores viam cada um. Conclui se houve **sequestro** (outra origem, com RPKI), **possível
+  vazamento** (caminho em "vale" entre Tier‑1 ou upstream novo) ou só anúncio de **mais
+  específico**, com a tabela de eventos, o gráfico de cada evento, os trechos das atualizações do
+  RRC15 e os links do RIPEstat como evidência. Botão para copiar o resumo em texto e atalho a
+  partir da aba Looking Glass. Ver `docs/LG_HISTORICO_VAZAMENTO.md`.
+
 ## [Não publicado] — 2026-12-08 (Terminal: hosts em pastas por função)
 
 ### Adicionado

@@ -386,7 +386,7 @@ Os banimentos do fail2ban **não** têm modelo: a fonte da verdade é o `fail2ba
 
 **Looking Glass (Pesquisa LG):**
 
-- URL: `/homeferramentas/lg/` — três abas: **Looking Glass**, **Filtro IRR (bgpq4)** e **AS-SET**
+- URL: `/homeferramentas/lg/` — quatro abas: **Looking Glass**, **Filtro IRR (bgpq4)**, **AS-SET** e **Histórico / Vazamento**
 - Consulta um prefixo IPv4 ou IPv6 em múltiplos coletores BGP públicos simultaneamente
 - Fontes: RIPE NCC RIS (API stat.ripe.net), RIPE RIS Whois (riswhois.ripe.net:43)
 - Exibe AS paths agrupados por frequência com identificação do país de cada coletor RRC
@@ -396,6 +396,7 @@ Os banimentos do fail2ban **não** têm modelo: a fonte da verdade é o `fail2ba
 - **Aba Filtro IRR (bgpq4)**: gera o prefix-list/route-filter de um ASN ou as-set no formato do fabricante (Cisco IOS/XR, Junos, Huawei VRP/XPL, MikroTik v6/v7, Nokia, Arista, BIRD, OpenBGPD, JSON, lista simples), com fontes IRR, max-length, agregação e download do arquivo completo
 - **Aba AS-SET**: membros diretos, as-sets aninhados clicáveis, ASNs do fechamento recursivo com nome, contagem de prefixos v4/v6 e o objeto em cada base IRR (RADB, LACNIC, TC, RIPE…) com aviso quando divergem
 - Detalhes: [docs/CONSULTA_IRR_ASSET.md](docs/CONSULTA_IRR_ASSET.md)
+- **Aba Histórico / Vazamento**: reconstrói minuto a minuto a visibilidade do prefixo e dos sub-blocos até /24 no RIPE RIS (bgp-state + bgp-updates, até 7 dias) e aponta sequestro (origem/RPKI), vazamento (vale entre Tier‑1, upstream novo) ou mais específico transitório, com eventos, gráfico e links de evidência — [docs/LG_HISTORICO_VAZAMENTO.md](docs/LG_HISTORICO_VAZAMENTO.md)
 
 **Geolocalização IP:**
 
