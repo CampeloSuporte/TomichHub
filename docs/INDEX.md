@@ -7,6 +7,7 @@
 - ✅ Aba "Histórico / Vazamento": bgp-state + bgp-updates do RIPE RIS reaplicados minuto a minuto, do prefixo e dos sub-blocos até /24
 - ✅ Veredito: sequestro (origem + RPKI), vazamento (vale entre Tier‑1 / upstream novo) ou mais específico transitório
 - ✅ Validado com o caso do AS262784: os 5 eventos do relatório e mais 2
+- ✅ Botão "Baixar relatório em PDF" (reportlab), no formato do relatório do AS262784
 
 | Documento | O que cobre |
 |---|---|

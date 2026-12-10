@@ -17,6 +17,9 @@ Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.0.0/).
   específico**, com a tabela de eventos, o gráfico de cada evento, os trechos das atualizações do
   RRC15 e os links do RIPEstat como evidência. Botão para copiar o resumo em texto e atalho a
   partir da aba Looking Glass. Ver `docs/LG_HISTORICO_VAZAMENTO.md`.
+- **Relatório em PDF da análise de histórico BGP.** Botão "Baixar relatório em PDF" no resultado:
+  conclusão, eventos, gráfico minuto a minuto de cada evento, prefixos com origem/RPKI e AS paths,
+  evidências do RIPE (trechos e links) e histórico de origem — pronto para mandar ao cliente.
 
 ## [Não publicado] — 2026-12-08 (Terminal: hosts em pastas por função)
 

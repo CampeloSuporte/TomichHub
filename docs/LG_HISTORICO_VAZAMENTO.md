@@ -44,6 +44,22 @@ Todos os horários na tela são de **Brasília**; os links de evidência abrem o
 do RIPEstat (hora em **UTC**) — iguais aos do relatório, para mandar ao cliente. O botão
 "Copiar resumo em texto" monta o texto com conclusão, eventos e links.
 
+## Relatório em PDF
+
+Botão **"Baixar relatório em PDF"** no topo do resultado (ao lado de "Copiar resumo").
+Abre `/homeferramentas/lg/historico/?<mesmos parâmetros>&formato=pdf` numa aba nova; usa a
+mesma chave de cache da tela, então sai na hora (~0,4 s) depois da análise. Gerado com
+reportlab em `home/lg_historico_pdf.py`, no formato do relatório do AS262784:
+
+1. Conclusão (veredito + achados, coloridos por nível) e upstreams do início do período;
+2. Tabela de eventos;
+3. Gráfico minuto a minuto de cada evento (até 10; evento igual em dois /24 sai uma vez);
+4. Prefixos analisados (coletores, anúncios/retiradas, origem/RPKI, upstreams) e AS paths;
+5. Evidências públicas: trechos do RRC15 e links do RIPEstat (UTC), RPKI de cada par;
+6. Histórico de origem (routing-history).
+
+Fonte DejaVu (acentos, →, ‑); sem ela cai em Helvetica.
+
 ## Limites e desempenho
 
 - Máx. **7 dias** por consulta (um /24 instável dá ~23 mil updates e ~6 MB em 7 dias).

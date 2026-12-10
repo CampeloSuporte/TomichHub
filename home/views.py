@@ -1052,6 +1052,17 @@ def lg_historico(request):
             upstreams_esperados=ups, rrcs=rrcs or None))
     except lgh.HistoricoErro as e:
         return JsonResponse({'ok': False, 'erro': str(e)}, status=502)
+
+    if q.get('formato') == 'pdf':
+        # mesma chave de cache da tela: depois de analisar, o PDF sai na hora
+        from django.http import HttpResponse
+        from home.lg_historico_pdf import gerar_pdf
+        pdf = gerar_pdf(dados, timezone.localtime(timezone.now()))
+        nome = _re.sub(r'[^0-9a-zA-Z]+', '_', dados['prefixo']).strip('_')
+        resp = HttpResponse(pdf, content_type='application/pdf')
+        resp['Content-Disposition'] = f'inline; filename="historico_bgp_{nome}.pdf"'
+        return resp
+
     dados['ok'] = True
     return JsonResponse(dados)
 
