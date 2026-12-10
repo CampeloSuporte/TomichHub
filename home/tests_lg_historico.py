@@ -172,3 +172,22 @@ class AnaliseTests(SimpleTestCase):
     def test_periodo_maior_que_o_limite(self):
         with self.assertRaises(h.HistoricoErro):
             h.analisar('186.235.162.0/23', INI, INI + timedelta(days=8))
+
+
+class PdfTests(SimpleTestCase):
+    _rodar = AnaliseTests._rodar
+
+    def test_pdf_do_caso_do_relatorio(self):
+        from home.lg_historico_pdf import gerar_pdf
+        p23 = _peers(60)
+        p24 = _peers(300, rrc='00')
+        fake = FakeRipe(
+            estado={'186.235.162.0/23': {s: [37721, DINAMICA, ORIG] for s in p23}},
+            updates={'186.235.162.0/24': _aparece(p24, [263152, OUTRO, ORIG], 12, 21),
+                     '186.235.163.0/24': _aparece(p24, [263152, OUTRO, ORIG], 12, 21)},
+            hist=_hist((ORIG, '186.235.162.0/23')),
+        )
+        r = self._rodar(fake)
+        pdf = gerar_pdf(r, datetime(2026, 12, 10, 11, 0))
+        self.assertTrue(pdf.startswith(b'%PDF'))
+        self.assertGreater(len(pdf), 5000)

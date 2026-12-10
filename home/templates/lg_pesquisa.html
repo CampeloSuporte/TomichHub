@@ -1426,6 +1426,10 @@ function histLocal(d) {
 })();
 
 let HIST_ULTIMO = null;
+let HIST_PARAMS = '';
+function histPdf() {
+    if (HIST_PARAMS) window.open(`{% url 'lg_historico' %}?${HIST_PARAMS}&formato=pdf`, '_blank');
+}
 function histDoLg() {
     document.getElementById('hist-prefixo').value = document.getElementById('lg-prefixo').value.trim();
     lgAba(null, 'hist');
@@ -1454,6 +1458,7 @@ async function histBuscar() {
         const d = await r.json();
         if (!d.ok) throw new Error(d.erro || 'Erro na consulta');
         HIST_ULTIMO = d;
+        HIST_PARAMS = ps.toString();
         renderHist(d);
     } catch (e) {
         const el = document.getElementById('hist-erro');
@@ -1497,6 +1502,8 @@ function renderHist(d) {
         </div>
         <button class="btn btn-sm mt-2" onclick="histCopiar(this)" style="border:1px solid #30363d;color:#c9d1d9;font-size:.74rem">
           <i class="fas fa-copy me-1"></i>Copiar resumo em texto</button>
+        <button class="btn btn-sm mt-2 ms-1" onclick="histPdf()" style="border:1px solid #e06060;color:#e06060;font-size:.74rem">
+          <i class="fas fa-file-pdf me-1"></i>Baixar relatório em PDF</button>
     </div>`;
 
     if (d.erros && d.erros.length) {
