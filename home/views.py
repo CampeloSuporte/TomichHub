@@ -1001,6 +1001,61 @@ def lg_as_set(request):
     return JsonResponse(dados)
 
 
+@login_required(login_url='login')
+@ferramenta_instancia_required('lg')
+def lg_historico(request):
+    """Histórico BGP do prefixo no RIPE RIS: vazamento, sequestro e mais específicos.
+
+    Datas chegam em hora de Brasília (datetime-local); padrão = últimos 7 dias.
+    """
+    from home import lg_historico as lgh
+    from zoneinfo import ZoneInfo
+
+    q = request.GET
+    prefixo = (q.get('prefixo') or '').strip()
+    if not prefixo:
+        return JsonResponse({'ok': False, 'erro': 'Informe um prefixo'}, status=400)
+
+    br = ZoneInfo('America/Sao_Paulo')
+
+    def _dt(txt):
+        txt = (txt or '').strip()
+        if not txt:
+            return None
+        try:
+            d = datetime.fromisoformat(txt)
+        except ValueError:
+            raise lgh.HistoricoErro(f'Data inválida: {txt}')
+        return d if d.tzinfo else d.replace(tzinfo=br)
+
+    try:
+        fim = _dt(q.get('fim')) or timezone.now()
+        inicio = _dt(q.get('inicio')) or (fim - timedelta(days=lgh.MAX_DIAS))
+        origem = (q.get('origem') or '').strip().upper().removeprefix('AS')
+        if origem and not origem.isdigit():
+            raise lgh.HistoricoErro(f'ASN de origem inválido: {q.get("origem")}')
+        ups = [u.strip().upper().removeprefix('AS') for u in _re.split(r'[\s,;]+', q.get('upstreams') or '') if u.strip()]
+        if any(not u.isdigit() for u in ups):
+            raise lgh.HistoricoErro('Upstreams esperados: só números de ASN, separados por vírgula.')
+        rrcs = (q.get('rrcs') or '').strip()
+        if rrcs and not _re.fullmatch(r'\d{1,2}(,\d{1,2})*', rrcs):
+            raise lgh.HistoricoErro('Coletores: números dos RRC separados por vírgula (ex: 15 ou 15,24).')
+    except lgh.HistoricoErro as e:
+        return JsonResponse({'ok': False, 'erro': str(e)}, status=400)
+
+    chave = 'lg_hist:' + hashlib.md5(json.dumps(
+        [prefixo, inicio.isoformat(timespec='minutes'), fim.isoformat(timespec='minutes'),
+         origem, sorted(ups), rrcs]).encode()).hexdigest()
+    try:
+        dados = _irr_cache_get(chave, lambda: lgh.analisar(
+            prefixo, inicio, fim, origem_esperada=origem or None,
+            upstreams_esperados=ups, rrcs=rrcs or None))
+    except lgh.HistoricoErro as e:
+        return JsonResponse({'ok': False, 'erro': str(e)}, status=502)
+    dados['ok'] = True
+    return JsonResponse(dados)
+
+
 # ─────────────────────────────────────────────────────────────────────────────
 # GEOLOCALIZAÇÃO IP
 # ─────────────────────────────────────────────────────────────────────────────

@@ -32,6 +32,11 @@
           <i class="fas fa-project-diagram me-1"></i>AS-SET
         </a>
       </li>
+      <li class="nav-item">
+        <a class="nav-link" href="#" data-aba="hist" onclick="lgAba(event,'hist')">
+          <i class="fas fa-history me-1"></i>Histórico / Vazamento
+        </a>
+      </li>
     </ul>
 
     <div id="lg-aba-lg" class="lg-aba">
@@ -83,6 +88,10 @@
         <div class="card-body">
           <div class="d-flex align-items-center gap-3 mb-3 flex-wrap">
             <h5 class="mb-0"><i class="fas fa-project-diagram me-2" style="color:#3fb950"></i>AS Paths encontrados</h5>
+            <button class="btn btn-sm" onclick="histDoLg()"
+              style="background:rgba(255,170,0,.12);border:1px solid #ffaa00;color:#ffaa00;font-size:.78rem">
+              <i class="fas fa-history me-1"></i>Histórico / vazamento deste prefixo
+            </button>
             <button id="lg-topo-btn" class="btn btn-sm" onclick="lgVerTopologia()"
               style="display:none;background:rgba(180,100,255,.15);border:1px solid #b464ff;color:#b464ff;font-size:.78rem">
               <i class="fas fa-sitemap me-1"></i>Ver Topologia BGP
@@ -232,6 +241,73 @@
       <div id="as-erro" style="display:none"></div>
       <div id="as-resultado" style="display:none"></div>
     </div><!-- /aba asset -->
+
+    <!-- ══════════════════════════════════════════════════════════════
+         ABA: HISTÓRICO BGP / VAZAMENTO (RIPE RIS bgp-state + bgp-updates)
+         ══════════════════════════════════════════════════════════════ -->
+    <div id="lg-aba-hist" class="lg-aba" style="display:none">
+
+      <div class="card mb-4">
+        <div class="card-body">
+          <div class="row g-3 align-items-end">
+            <div class="col-md-4">
+              <label class="form-label irr-lbl">Prefixo IPv4 ou IPv6</label>
+              <input id="hist-prefixo" type="text" class="form-control irr-mono"
+                placeholder="Ex: 186.235.162.0/23" value="{{ prefixo_inicial }}">
+            </div>
+            <div class="col-md-3">
+              <label class="form-label irr-lbl">Início (hora de Brasília)</label>
+              <input id="hist-inicio" type="datetime-local" class="form-control">
+            </div>
+            <div class="col-md-3">
+              <label class="form-label irr-lbl">Fim (hora de Brasília)</label>
+              <input id="hist-fim" type="datetime-local" class="form-control">
+            </div>
+            <div class="col-auto">
+              <button id="hist-btn" class="btn irr-btn-main" onclick="histBuscar()">
+                <i class="fas fa-history me-1"></i> Analisar
+              </button>
+            </div>
+          </div>
+          <div class="mt-3">
+            <a href="#" onclick="event.preventDefault();document.getElementById('hist-avancado').classList.toggle('d-none')"
+               style="font-size:.78rem;color:rgba(88,166,255,.6);text-decoration:none">
+              <i class="fas fa-sliders-h me-1"></i>Opções avançadas
+            </a>
+            <div id="hist-avancado" class="d-none row g-3 mt-1">
+              <div class="col-md-3">
+                <label class="form-label irr-lbl">Origem esperada (ASN)</label>
+                <input id="hist-origem" type="text" class="form-control irr-mono" placeholder="(automático pelo histórico)">
+              </div>
+              <div class="col-md-4">
+                <label class="form-label irr-lbl">Upstreams legítimos (ASNs)</label>
+                <input id="hist-ups" type="text" class="form-control irr-mono" placeholder="ex: 28173, 53180">
+              </div>
+              <div class="col-md-3">
+                <label class="form-label irr-lbl">Coletores RIPE</label>
+                <select id="hist-rrcs" class="form-select">
+                  <option value="">Todos (~330 peers)</option>
+                  <option value="15">RRC15 — São Paulo (IX.br)</option>
+                  <option value="24">RRC24 — Montevidéu (LACNIC)</option>
+                  <option value="15,24">RRC15 + RRC24</option>
+                </select>
+              </div>
+            </div>
+          </div>
+          <div class="mt-3 d-flex align-items-center gap-3 flex-wrap">
+            <span id="hist-loading" style="display:none;color:rgba(88,166,255,.6);font-size:.85rem">
+              <i class="fas fa-circle-notch fa-spin me-1"></i>Reconstruindo a tabela BGP minuto a minuto… pode levar até 1 minuto
+            </span>
+            <span style="font-size:.72rem;color:#555">
+              <i class="fas fa-globe me-1"></i>RIPE RIS · bgp-state + bgp-updates do prefixo e dos sub-blocos até /24 · RPKI · máx. 7 dias
+            </span>
+          </div>
+        </div>
+      </div>
+
+      <div id="hist-erro" style="display:none"></div>
+      <div id="hist-resultado" style="display:none"></div>
+    </div><!-- /aba hist -->
 
   </div>
 </div>
@@ -429,6 +505,23 @@
     padding:9px 14px;border-radius:8px;margin-bottom:8px;font-size:.82rem;
     background:rgba(255,170,0,.08);border:1px solid rgba(255,170,0,.35);color:#ffaa00;
 }
+.hist-veredito { border-radius:10px;padding:16px 20px;margin-bottom:16px;border:1px solid }
+.hist-nv-ok      { background:rgba(63,185,80,.08);border-color:rgba(63,185,80,.4);color:#3fb950 }
+.hist-nv-info    { background:rgba(88,166,255,.08);border-color:rgba(88,166,255,.4);color:#58a6ff }
+.hist-nv-alerta  { background:rgba(255,170,0,.08);border-color:rgba(255,170,0,.4);color:#ffaa00 }
+.hist-nv-critico { background:rgba(224,96,96,.10);border-color:rgba(224,96,96,.5);color:#e06060 }
+.hist-achado { border-left:3px solid;padding:8px 12px;margin-bottom:8px;border-radius:0 6px 6px 0;background:rgba(255,255,255,.02) }
+.hist-achado .t { font-weight:600;font-size:.86rem }
+.hist-achado .x { font-size:.8rem;color:#c9d1d9;margin-top:2px }
+.hist-tab { width:100%;font-size:.8rem;border-collapse:collapse }
+.hist-tab th { color:rgba(88,166,255,.5);font-weight:500;text-align:left;padding:6px 8px;border-bottom:1px solid #21262d }
+.hist-tab td { padding:6px 8px;border-bottom:1px solid rgba(255,255,255,.04);color:#e6edf3;vertical-align:top }
+.hist-graf { display:flex;align-items:flex-end;gap:2px;height:80px;padding:4px 0;border-bottom:1px solid #30363d }
+.hist-graf .b { flex:1;min-width:2px;background:#58a6ff;border-radius:2px 2px 0 0;opacity:.35 }
+.hist-graf .b.on { opacity:1;background:#ffaa00 }
+.hist-graf .b:hover { outline:1px solid #e6edf3 }
+.hist-ev { border:1px solid #21262d;border-radius:8px;padding:10px 14px;margin-bottom:10px;background:#0d1117 }
+.hist-link { font-size:.72rem;color:#58a6ff;word-break:break-all }
 .irr-msg-erro {
     padding:12px 16px;border-radius:8px;
     background:rgba(224,96,96,.1);border:1px solid #e06060;color:#e06060;font-size:.88rem;
@@ -889,7 +982,7 @@ document.getElementById('lg-prefixo').addEventListener('keydown', e => {
 // Auto-busca se veio com prefixo preenchido via URL
 (function(){
     const v = document.getElementById('lg-prefixo').value.trim();
-    if (v) lgBuscar();
+    if (v && "{{ aba_inicial|escapejs }}" !== 'hist') lgBuscar();
 })();
 
 // ═════════════════════════════════════════════════════════════════════════
@@ -1320,6 +1413,204 @@ function asGerarFiltro() {
 document.getElementById('irr-objeto').addEventListener('keydown', e => { if (e.key === 'Enter') irrGerar(); });
 document.getElementById('as-objeto').addEventListener('keydown', e => { if (e.key === 'Enter') asBuscar(); });
 
+
+// ── Aba Histórico / Vazamento ────────────────────────────────────────
+function histLocal(d) {
+    const p = n => String(n).padStart(2, '0');
+    return `${d.getFullYear()}-${p(d.getMonth()+1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`;
+}
+(function(){
+    const agora = new Date();
+    document.getElementById('hist-fim').value = histLocal(agora);
+    document.getElementById('hist-inicio').value = histLocal(new Date(agora - 7*86400000));
+})();
+
+let HIST_ULTIMO = null;
+function histDoLg() {
+    document.getElementById('hist-prefixo').value = document.getElementById('lg-prefixo').value.trim();
+    lgAba(null, 'hist');
+    histBuscar();
+}
+async function histBuscar() {
+    const prefixo = document.getElementById('hist-prefixo').value.trim();
+    if (!prefixo) { document.getElementById('hist-prefixo').focus(); return; }
+    const ps = new URLSearchParams({
+        prefixo,
+        inicio: document.getElementById('hist-inicio').value,
+        fim: document.getElementById('hist-fim').value,
+        origem: document.getElementById('hist-origem').value.trim(),
+        upstreams: document.getElementById('hist-ups').value.trim(),
+        rrcs: document.getElementById('hist-rrcs').value,
+    });
+    const btn = document.getElementById('hist-btn');
+    btn.disabled = true;
+    document.getElementById('hist-loading').style.display = '';
+    document.getElementById('hist-erro').style.display = 'none';
+    document.getElementById('hist-resultado').style.display = 'none';
+    try {
+        const r = await fetch(`{% url 'lg_historico' %}?${ps}`);
+        if (r.redirected || !(r.headers.get('content-type') || '').includes('json'))
+            throw new Error('Sessão expirada — faça login de novo.');
+        const d = await r.json();
+        if (!d.ok) throw new Error(d.erro || 'Erro na consulta');
+        HIST_ULTIMO = d;
+        renderHist(d);
+    } catch (e) {
+        const el = document.getElementById('hist-erro');
+        el.style.display = '';
+        el.innerHTML = `<div class="irr-msg-erro"><i class="fas fa-times-circle me-2"></i>${esc(e.message)}</div>`;
+    } finally {
+        btn.disabled = false;
+        document.getElementById('hist-loading').style.display = 'none';
+    }
+}
+
+function histAs(n) {
+    return `<span class="lg-asn" data-asn="${n}" onmouseenter="lgAsnShow(this)" onmouseleave="lgAsnHide()">AS${n}</span>`;
+}
+const HIST_COR = {ok:'#3fb950', info:'#58a6ff', alerta:'#ffaa00', critico:'#e06060'};
+const HIST_ICO = {ok:'check-circle', info:'info-circle', alerta:'exclamation-triangle', critico:'skull-crossbones'};
+const HIST_TIPO = {aparicao:'Mais específico no ar', retirada:'Perda de visibilidade', novo:'Passou a ser anunciado'};
+
+function histGrafico(g, total) {
+    const max = Math.max(total || 1, ...g.valores);
+    const [a, b] = g.destaque;
+    const [h0, m0] = g.inicio_br.split(':').map(Number);
+    const barras = g.valores.map((v, i) => {
+        const t = new Date(2000, 0, 1, h0, m0 + i);
+        const hh = String(t.getHours()).padStart(2,'0') + ':' + String(t.getMinutes()).padStart(2,'0');
+        const alt = v ? Math.max(3, Math.round(v / max * 100)) : 0;
+        return `<div class="b ${i >= a && i <= b ? 'on' : ''}" style="height:${alt}%" title="${hh} — ${v} coletores"></div>`;
+    }).join('');
+    const fimT = new Date(2000, 0, 1, h0, m0 + g.valores.length - 1);
+    const fimH = String(fimT.getHours()).padStart(2,'0') + ':' + String(fimT.getMinutes()).padStart(2,'0');
+    return `<div style="font-size:.7rem;color:#8b949e;margin-bottom:2px">Coletores do RIPE vendo o prefixo, minuto a minuto (laranja = evento; máx. ${max})</div>
+        <div class="hist-graf">${barras}</div>
+        <div style="display:flex;justify-content:space-between;font-size:.68rem;color:#8b949e"><span>${g.inicio_br}</span><span>${fimH}</span></div>`;
+}
+
+function renderHist(d) {
+    const v = d.veredito;
+    let h = `<div class="hist-veredito hist-nv-${v.nivel}">
+        <div style="font-size:1.05rem;font-weight:600"><i class="fas fa-${HIST_ICO[v.nivel]} me-2"></i>${esc(v.titulo)}</div>
+        <div style="font-size:.84rem;color:#c9d1d9;margin-top:4px">${esc(v.texto)}</div>
+        <div style="font-size:.75rem;color:#8b949e;margin-top:8px">
+          <span class="irr-mono" style="color:#e6edf3">${esc(d.prefixo)}</span> · ${esc(d.inicio)} → ${esc(d.fim)} (Brasília)
+          · coletores: ${esc(d.rrcs)} · até ${d.total_peers} peers
+          · origem esperada: ${d.origens_esperadas.map(histAs).join(' ') || '?'}
+          · upstreams no início: ${d.upstreams_referencia.map(u => histAs(u.asn) + ` <small>(${u.peers})</small>`).join(' ') || '—'}
+        </div>
+        <button class="btn btn-sm mt-2" onclick="histCopiar(this)" style="border:1px solid #30363d;color:#c9d1d9;font-size:.74rem">
+          <i class="fas fa-copy me-1"></i>Copiar resumo em texto</button>
+    </div>`;
+
+    if (d.erros && d.erros.length) {
+        h += `<div class="irr-aviso"><i class="fas fa-exclamation-triangle me-1"></i>Algumas consultas falharam: ${d.erros.map(esc).join('; ')}</div>`;
+    }
+
+    if (d.achados.length) {
+        h += `<div class="card mb-3"><div class="card-body"><h5 class="mb-3" style="font-size:1rem"><i class="fas fa-search me-2" style="color:#ffaa00"></i>Achados</h5>`;
+        h += d.achados.map(a => `<div class="hist-achado" style="border-color:${HIST_COR[a.nivel]}">
+            <div class="t" style="color:${HIST_COR[a.nivel]}">${esc(a.titulo)}</div><div class="x">${esc(a.texto)}</div></div>`).join('');
+        h += `</div></div>`;
+    }
+
+    if (d.linha_do_tempo.length) {
+        h += `<div class="card mb-3"><div class="card-body"><h5 class="mb-3" style="font-size:1rem"><i class="fas fa-stream me-2" style="color:#58a6ff"></i>Eventos (hora de Brasília)</h5>
+          <table class="hist-tab"><thead><tr><th>Início</th><th>Fim</th><th>Duração</th><th>Tipo</th><th>Prefixos</th><th>Pico de coletores</th><th>Via upstream</th></tr></thead><tbody>`;
+        h += d.linha_do_tempo.map(e => `<tr><td>${esc(e.inicio)}</td><td>${esc(e.fim)}</td><td>${e.duracao_min} min</td>
+            <td>${HIST_TIPO[e.tipo] || e.tipo}</td><td class="irr-mono" style="font-size:.76rem">${e.prefixos.map(esc).join('<br>')}</td>
+            <td>${e.pico_peers}</td><td>${e.upstreams.map(histAs).join(' ')}</td></tr>`).join('');
+        h += `</tbody></table></div></div>`;
+    }
+
+    // por prefixo
+    const papel = {pedido:'prefixo pedido', sub:'sub-bloco', cobre:'bloco que cobre'};
+    for (const p of d.prefixos) {
+        h += `<div class="card mb-3"><div class="card-body">
+          <div class="d-flex align-items-center gap-2 flex-wrap mb-2">
+            <span class="irr-mono" style="color:#e6edf3;font-size:1rem;font-weight:600">${esc(p.prefixo)}</span>
+            <span class="irr-badge">${papel[p.papel]}</span>
+            <span style="font-size:.76rem;color:#8b949e">no início: <b style="color:#e6edf3">${p.peers_inicio}</b> coletores · no fim: <b style="color:#e6edf3">${p.peers_fim}</b> · pico: <b style="color:#e6edf3">${p.pico}</b> · ${p.anuncios} anúncios / ${p.retiradas} retiradas</span>
+          </div>
+          <div class="row g-3">
+            <div class="col-md-6"><div class="irr-kpi-lbl mb-1">Origem e RPKI</div>
+              ${p.origens.map(o => `<div style="font-size:.8rem;margin-bottom:3px">${histAs(o.asn)}
+                 <span class="irr-badge ${o.esperada ? 'irr-badge-ok' : ''}" style="${o.esperada ? '' : 'color:#e06060;border-color:#e06060'}">${o.esperada ? 'origem esperada' : 'ORIGEM DIFERENTE'}</span>
+                 <span class="irr-badge ${o.rpki.status === 'valid' ? 'irr-badge-ok' : 'irr-badge-warn'}">RPKI ${esc(o.rpki.status)}</span>
+                 <small style="color:#8b949e">${o.peers} coletores</small>
+                 ${o.rpki.roas && o.rpki.roas.length ? `<div style="font-size:.72rem;color:#8b949e">ROA: ${o.rpki.roas.map(r => `AS${r.origem} ${esc(r.prefixo)} maxLength ${r.max_length}`).join(' · ')}</div>` : ''}
+              </div>`).join('') || '<span style="font-size:.8rem;color:#8b949e">—</span>'}
+            </div>
+            <div class="col-md-6"><div class="irr-kpi-lbl mb-1">Upstreams (vizinho da origem)</div>
+              ${p.upstreams.map(u => `<div style="font-size:.8rem;margin-bottom:3px">${histAs(u.asn)} <small style="color:#8b949e">até ${u.peers} coletores</small>
+                 ${u.conhecido ? '' : '<span class="irr-badge irr-badge-warn">novo no período</span>'}</div>`).join('') || '<span style="font-size:.8rem;color:#8b949e">—</span>'}
+            </div>
+          </div>`;
+        if (p.caminhos.length) {
+            h += `<details class="mt-2"><summary style="font-size:.78rem;color:rgba(88,166,255,.7);cursor:pointer">AS paths vistos (${p.caminhos.length}, sem prepend)</summary>
+              ${p.caminhos.map(c => `<div class="lg-path-code" style="font-size:.78rem;margin:4px 0">${lgAsPathHtml(c.path)} <small style="color:#8b949e">· ${c.peers} peers</small></div>`).join('')}</details>`;
+        }
+        for (const e of p.eventos) {
+            const ev = e.evidencia;
+            h += `<div class="hist-ev mt-2">
+              <div style="font-size:.84rem;color:#e6edf3;font-weight:600;margin-bottom:6px">${HIST_TIPO[e.tipo] || e.tipo}: ${esc(e.inicio)} → ${esc(e.fim)}
+                <small style="color:#8b949e;font-weight:400">· ${e.duracao_min} min · pico ${e.pico_peers} coletores · via ${e.upstreams.slice(0,2).map(u => 'AS' + u.asn).join(', ')}</small></div>
+              ${histGrafico(e.grafico, d.total_peers)}
+              <div style="font-size:.74rem;color:#8b949e;margin-top:8px">${ev.n_anuncios} anúncios e ${ev.n_retiradas} retiradas em ${esc(ev.coletor)}:</div>
+              <pre class="irr-pre" style="max-height:none;font-size:.72rem;margin-top:4px">${ev.linhas.map(l => `${l.tipo.padEnd(8)} ${l.hora}  par ${esc(l.peer).padEnd(20)} ${l.path ? 'AS_PATH ' + esc(l.path) : ''}`).join('\n')}</pre>
+              <div class="mt-1"><a class="hist-link" href="${ev.link_antes}" target="_blank" rel="noopener">tabela antes</a> ·
+                <a class="hist-link" href="${ev.link_durante}" target="_blank" rel="noopener">tabela durante</a> ·
+                <a class="hist-link" href="${ev.link_updates}" target="_blank" rel="noopener">atualizações</a>
+                <small style="color:#555">(links do RIPEstat, hora em UTC)</small></div>
+            </div>`;
+        }
+        h += `<div class="mt-2" style="font-size:.72rem"><a class="hist-link" href="${p.links.estado_inicio}" target="_blank" rel="noopener">bgp-state no início</a> ·
+              <a class="hist-link" href="${p.links.updates}" target="_blank" rel="noopener">bgp-updates do período</a></div>
+          </div></div>`;
+    }
+
+    if (d.historico_origens.length) {
+        h += `<div class="card mb-3"><div class="card-body"><h5 class="mb-2" style="font-size:1rem"><i class="fas fa-database me-2" style="color:#b464ff"></i>Histórico de origem (RIPE routing-history, janelas de 8 h)</h5>
+          <table class="hist-tab"><thead><tr><th>Prefixo</th><th>Origem</th><th>Peers</th><th>De</th><th>Até</th></tr></thead><tbody>
+          ${d.historico_origens.map(o => `<tr><td class="irr-mono">${esc(o.prefixo)}</td><td>${histAs(o.origem)}</td><td>${o.peers}</td><td>${esc(o.inicio)}</td><td>${esc(o.fim)}</td></tr>`).join('')}
+          </tbody></table></div></div>`;
+    }
+    h += `<div style="font-size:.72rem;color:#555">Prefixos consultados no bgp-updates: ${d.consultados.map(esc).join(', ')}${d.cache ? ' · resultado em cache (10 min)' : ''}</div>`;
+
+    const el = document.getElementById('hist-resultado');
+    el.innerHTML = h;
+    el.style.display = '';
+}
+
+function histTexto(d) {
+    const L = [];
+    L.push(`Histórico BGP de ${d.prefixo} — ${d.inicio} a ${d.fim} (hora de Brasília)`);
+    L.push(`Fonte: RIPE NCC RIS (coletores: ${d.rrcs}, até ${d.total_peers} peers)`);
+    L.push('');
+    L.push(`Conclusão: ${d.veredito.titulo}. ${d.veredito.texto}`);
+    L.push(`Origem esperada: ${d.origens_esperadas.map(a => 'AS' + a).join(', ') || '?'}`);
+    if (d.achados.length) { L.push(''); L.push('Achados:'); d.achados.forEach(a => L.push(`- ${a.titulo}: ${a.texto}`)); }
+    if (d.linha_do_tempo.length) {
+        L.push(''); L.push('Eventos:');
+        d.linha_do_tempo.forEach(e => L.push(`- ${e.inicio} → ${e.fim} (${e.duracao_min} min): ${HIST_TIPO[e.tipo] || e.tipo} ${e.prefixos.join(', ')} · pico ${e.pico_peers} coletores · via ${e.upstreams.map(a => 'AS' + a).join(', ')}`));
+    }
+    L.push(''); L.push('Evidências (RIPEstat, hora em UTC):');
+    d.prefixos.forEach(p => {
+        p.origens.forEach(o => { if (o.rpki.link) L.push(`- RPKI AS${o.asn} ${p.prefixo}: ${o.rpki.status} — ${o.rpki.link}`); });
+        p.eventos.forEach(e => L.push(`- ${p.prefixo} ${e.inicio}: ${e.evidencia.link_updates}`));
+    });
+    return L.join('\n');
+}
+function histCopiar(btn) {
+    if (!HIST_ULTIMO) return;
+    const txt = histTexto(HIST_ULTIMO);
+    const feito = () => { const o = btn.innerHTML; btn.innerHTML = '<i class="fas fa-check me-1"></i>Copiado'; setTimeout(() => btn.innerHTML = o, 1500); };
+    if (navigator.clipboard && window.isSecureContext) navigator.clipboard.writeText(txt).then(feito, () => irrCopiarFallback(txt, feito));
+    else irrCopiarFallback(txt, feito);
+}
+document.getElementById('hist-prefixo').addEventListener('keydown', e => { if (e.key === 'Enter') histBuscar(); });
+
 // Aba inicial + objeto vindo por URL (?aba=irr&objeto=AS-X)
 (function(){
     const aba = "{{ aba_inicial|escapejs }}" || 'lg';
@@ -1327,6 +1618,10 @@ document.getElementById('as-objeto').addEventListener('keydown', e => { if (e.ke
     if (obj) {
         document.getElementById('irr-objeto').value = obj;
         document.getElementById('as-objeto').value  = obj;
+    }
+    if (aba === 'hist') {
+        lgAba(null, 'hist');
+        if ("{{ prefixo_inicial|escapejs }}") histBuscar();
     }
     if (aba === 'irr' || aba === 'asset') {
         lgAba(null, aba);
