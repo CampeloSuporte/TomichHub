@@ -1473,20 +1473,15 @@ const HIST_ICO = {ok:'check-circle', info:'info-circle', alerta:'exclamation-tri
 const HIST_TIPO = {aparicao:'Mais específico no ar', retirada:'Perda de visibilidade', novo:'Passou a ser anunciado'};
 
 function histGrafico(g, total) {
-    const max = Math.max(total || 1, ...g.valores);
-    const [a, b] = g.destaque;
-    const [h0, m0] = g.inicio_br.split(':').map(Number);
-    const barras = g.valores.map((v, i) => {
-        const t = new Date(2000, 0, 1, h0, m0 + i);
-        const hh = String(t.getHours()).padStart(2,'0') + ':' + String(t.getMinutes()).padStart(2,'0');
-        const alt = v ? Math.max(3, Math.round(v / max * 100)) : 0;
-        return `<div class="b ${i >= a && i <= b ? 'on' : ''}" style="height:${alt}%" title="${hh} — ${v} coletores"></div>`;
+    const max = Math.max(total || 1, ...g.barras.map(x => x.v));
+    const barras = g.barras.map(x => {
+        const alt = x.v ? Math.max(3, Math.round(x.v / max * 100)) : 0;
+        return `<div class="b ${x.on ? 'on' : ''}" style="height:${alt}%" title="${x.h} — ${x.v} coletores"></div>`;
     }).join('');
-    const fimT = new Date(2000, 0, 1, h0, m0 + g.valores.length - 1);
-    const fimH = String(fimT.getHours()).padStart(2,'0') + ':' + String(fimT.getMinutes()).padStart(2,'0');
-    return `<div style="font-size:.7rem;color:#8b949e;margin-bottom:2px">Coletores do RIPE vendo o prefixo, minuto a minuto (laranja = evento; máx. ${max})</div>
+    const passo = g.passo_min > 1 ? ` · cada barra = ${g.passo_min} min` : '';
+    return `<div style="font-size:.7rem;color:#8b949e;margin-bottom:2px">Coletores do RIPE vendo o prefixo, minuto a minuto (laranja = evento; escala até ${max}${passo})</div>
         <div class="hist-graf">${barras}</div>
-        <div style="display:flex;justify-content:space-between;font-size:.68rem;color:#8b949e"><span>${g.inicio_br}</span><span>${fimH}</span></div>`;
+        <div style="display:flex;justify-content:space-between;font-size:.68rem;color:#8b949e"><span>${g.de}</span><span>${g.ate}</span></div>`;
 }
 
 function renderHist(d) {

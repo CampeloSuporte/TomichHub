@@ -368,6 +368,25 @@ def rpki(asn, prefixo):
     }
 
 
+MAX_BARRAS = 120
+
+
+def _grafico(rec, ini, fim_i, ev_ini, ev_fim):
+    """Série do evento ±15 min; evento longo é agrupado (máximo do bloco) em até 120 barras."""
+    vals = rec['serie'][ini:fim_i + 1]
+    passo = max(1, -(-len(vals) // MAX_BARRAS))
+    base = rec['base'] + timedelta(minutes=ini)
+    a = int((ev_ini - base).total_seconds() // 60)
+    b = int((ev_fim - base).total_seconds() // 60) - 1
+    barras = []
+    for k in range(0, len(vals), passo):
+        t = base + timedelta(minutes=k)
+        barras.append({'v': max(vals[k:k + passo]), 'h': _br(t, '%d/%m %H:%M' if passo > 1 else '%H:%M'),
+                       'on': k + passo - 1 >= a and k <= b})
+    return {'passo_min': passo, 'barras': barras,
+            'de': _br(base), 'ate': _br(base + timedelta(minutes=len(vals) - 1))}
+
+
 def _evidencias(rec, ev):
     """Trechos das atualizações (como no relatório): 3 primeiros anúncios + última retirada."""
     janela_ini = ev['ini_dt'] - timedelta(minutes=2)
@@ -542,12 +561,7 @@ def analisar(prefixo, inicio, fim, origem_esperada=None, upstreams_esperados=(),
         for ev in eventos:
             ev['evidencia'] = _evidencias(r, ev)
             ini, fim_i = ev.pop('serie_ini'), ev.pop('serie_fim')
-            ev['grafico'] = {
-                'inicio_br': _br(r['base'] + timedelta(minutes=ini), '%H:%M'),
-                'ini_min': ini, 'valores': r['serie'][ini:fim_i + 1],
-                'destaque': [int((ev['ini_dt'] - r['base']).total_seconds() // 60) - ini,
-                             int((ev['fim_dt'] - r['base']).total_seconds() // 60) - ini - 1],
-            }
+            ev['grafico'] = _grafico(r, ini, fim_i, ev['ini_dt'], ev['fim_dt'])
             ups_ev = [u['asn'] for u in ev['upstreams']]
             ev['upstreams_novos'] = [u for u in ups_ev if u not in ups_ok]
             ev['_ini'] = ev.pop('ini_dt')
