@@ -18,6 +18,17 @@ Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.0.0/).
   tocado, e uma recusa depois do cadastro desfaz com `no onu`. No fim, salva na flash. A criação
   de perfis faz bandwidth, flow, vlan-translation e a VLAN (vlan database, uplinks e PONs). Ver
   `docs/olt_provisionamento_parks.md`.
+- **Comandos úteis (💡) da OLT Parks.** O terminal agora reconhece a Parks e mostra comandos de
+  sistema, ONU (resumo por PON, pendentes, blacklist, estado/potência/RSSI, erros de configuração),
+  interfaces e SFP (`show sfp`, `show interface gponX/Y sfp`), todos conferidos numa OLT real. Com
+  confirmação: reiniciar ONU, liberar a blacklist, salvar, enviar o backup para FTP, restaurar o
+  backup do FTP e enviar o tech-support.
+
+### Corrigido
+
+- **Provisionamento Parks: filtro `| include` ignorado.** Com `terminal length 0` a Parks devolve a
+  config inteira. A conferência do nome do flow lia ~34 KB à toa (o resultado não errava). Comando
+  com `|` agora liga a paginação só durante ele.
 
 ## [Não publicado] — 2026-12-10 (Looking Glass: histórico BGP e vazamento de rota)
 
