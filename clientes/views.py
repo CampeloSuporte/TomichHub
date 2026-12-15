@@ -5014,7 +5014,8 @@ def _fabricante_script(acesso):
     familia = identificar_familia(acesso) or ''
     fabricante = familia.split('_')[0] if familia else ''
     if fabricante not in ('zte', 'huawei', 'cisco', 'mikrotik', 'datacom', 'juniper'):
-        texto = f'{getattr(acesso.modelo, "fabricante", "") or ""} {acesso.tipo or ""}'.lower()
+        texto = (f'{getattr(acesso.modelo, "fabricante", "") or ""} {getattr(acesso.modelo, "nome", "") or ""} '
+                 f'{acesso.tipo or ""}').lower()
         fabricante = 'parks' if 'parks' in texto else ''
     return {'familia': familia, 'fabricante': fabricante}
 
