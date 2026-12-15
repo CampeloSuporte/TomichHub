@@ -5,6 +5,20 @@ Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.0.0/).
 
 ---
 
+## [Não publicado] — 2026-12-15 (Scripts: provisionamento de ONU em OLT Parks)
+
+### Adicionado
+
+- **Aba "ONU Parks" no painel ⚡ Scripts do terminal**, como já existe para Huawei e Datacom.
+  Com uma OLT Parks selecionada, o menu ganha "Provisionar ONU (único)", "Provisionar ONUs em
+  massa" e "Criar perfis" (bridge, router veip e PPPoE pela OLT). O CRM busca as ONUs pendentes
+  ao vivo (`show gpon onu unconfigured` + `show gpon blacklist`) e sugere flow-profile,
+  vlan-translation, portas LAN e FEC pela maioria das ONUs do mesmo fabricante na PON (lidos do
+  backup). Cada ONU é cadastrada pelo serial; se o serial já existir a OLT recusa e nada é
+  tocado, e uma recusa depois do cadastro desfaz com `no onu`. No fim, salva na flash. A criação
+  de perfis faz bandwidth, flow, vlan-translation e a VLAN (vlan database, uplinks e PONs). Ver
+  `docs/olt_provisionamento_parks.md`.
+
 ## [Não publicado] — 2026-12-10 (Looking Glass: histórico BGP e vazamento de rota)
 
 ### Adicionado

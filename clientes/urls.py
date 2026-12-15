@@ -9,6 +9,7 @@ from . import hotspot_views as hv
 from . import bgp_views as bgpv
 from . import onu_prov_views as onuv
 from . import onu_prov_datacom_views as onudm
+from . import onu_prov_parks_views as onupk
 
 urlpatterns = [
     path('dashboard/', views.cliente_dashboard, name='cliente_dashboard'),
@@ -169,6 +170,12 @@ urlpatterns = [
     path('acessos/<int:acesso_id>/onu-dm/executar/', onudm.onu_dm_executar, name='onu_dm_executar'),
     path('acessos/<int:acesso_id>/onu-dm/perfis/', onudm.onu_dm_perfis, name='onu_dm_perfis'),
     path('acessos/<int:acesso_id>/onu-dm/remover/', onudm.onu_dm_remover, name='onu_dm_remover'),
+    # Provisionamento de ONU — OLT Parks (clientes/olt_parks.py)
+    path('acessos/<int:acesso_id>/onu-pk/', onupk.onu_pk_inventario, name='onu_pk_inventario'),
+    path('acessos/<int:acesso_id>/onu-pk/pendentes/', onupk.onu_pk_pendentes, name='onu_pk_pendentes'),
+    path('acessos/<int:acesso_id>/onu-pk/executar/', onupk.onu_pk_executar, name='onu_pk_executar'),
+    path('acessos/<int:acesso_id>/onu-pk/perfis/', onupk.onu_pk_perfis, name='onu_pk_perfis'),
+    path('acessos/<int:acesso_id>/onu-pk/remover/', onupk.onu_pk_remover, name='onu_pk_remover'),
 
     path('acessos/<int:acesso_id>/web-rota/', views.acesso_web_rota, name='acesso_web_rota'),
     re_path(r'^acessos/(?P<acesso_id>[0-9]+)/web/(?P<porta>[0-9]+)/(?P<scheme>https?)(?P<path>/.*)?$', views.proxy_web_acesso, name='proxy_web_acesso'),
