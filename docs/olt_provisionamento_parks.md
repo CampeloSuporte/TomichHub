@@ -133,6 +133,8 @@ OLT gerou: o comando é `add flow`, sem argumento (ajuda `?` da P.MATA-11). Nome
 flow, bandwidth ou vlan-translation que já existe no backup é recusado — entrar num
 perfil existente edita o perfil de todas as ONUs dele. Antes de gravar, o CRM confere ao
 vivo (`show running-config | include gpon profile flow NOME`) que o flow não existe.
+Na Parks o `| include` só filtra com a paginação ligada: o `ShellParks.enviar` troca para
+`terminal length 50` durante comandos com `|` e volta para `terminal length 0` depois.
 Como não há commit, uma recusa no meio para a criação: o que veio antes já entrou (sem
 salvar na flash), e o log mostra onde parou. Com sucesso, o CRM dispara um backup da OLT
 para os perfis novos entrarem nos selects.

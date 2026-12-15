@@ -680,7 +680,19 @@ class ShellParks:
 
     def enviar(self, comando, max_wait=60, esperar=None):
         """Manda a linha e lê até o prompt. `esperar`: regex que precisa
-        aparecer antes de aceitar o prompt (o `copy` responde depois)."""
+        aparecer antes de aceitar o prompt (o `copy` responde depois).
+
+        Na Parks o filtro `| include`/`| begin` roda dentro do paginador: com
+        `terminal length 0` ele é ignorado e volta a config inteira (visto na
+        P.MATA-11 em 15/12/2026). Comando com `|` liga o paginador só para ele."""
+        if '|' in comando and not getattr(self, '_paginando', False):
+            self._paginando = True
+            try:
+                self.enviar('terminal length 50', max_wait=10)
+                return self.enviar(comando, max_wait, esperar)
+            finally:
+                self.enviar('terminal length 0', max_wait=10)
+                self._paginando = False
         self.proc.send(comando.encode() + b'\r')
         bruto, inicio = '', time.time()
         while time.time() - inicio < max_wait:

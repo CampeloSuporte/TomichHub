@@ -181,6 +181,62 @@ FAMILIAS = {
             ]),
         ],
     },
+    'parks_olt': {
+        'nome': 'Parks (OLT Fiberlink)',
+        'aviso': 'O {sn} aceita o serial (prks00d5a030) ou o alias da ONU. O filtro "| include" só funciona '
+                 'com a paginação ligada (não use terminal length 0 antes dele). Os comandos com ⚠ alteram a '
+                 'OLT ou trocam arquivos com um servidor FTP: confira IP, usuário, senha e arquivo. Restaurar '
+                 'substitui a startup-config, que passa a valer no próximo boot.',
+        'exemplos': {'porta': 'gpon1/1', 'sn': 'prks00d5a030', 'ip': '172.25.255.3', 'usuario': 'teste',
+                     'senha': 'teste', 'arquivo': 'bkpalianca.bin'},
+        # Leitura conferida na OLT-P.MATA-11 (DS TECH, Fiberlink 30028, 6.3.0) em 15/12/2026.
+        'grupos': [
+            ('Sistema', [
+                _c('show version', 'Versão do firmware e recursos', True),
+                _c('show inventory', 'Modelo e serial da OLT', True),
+                _c('show uptime', 'Tempo ligada', True),
+                _c('show cpu', 'Uso de CPU (5 s / 1 min / 5 min)', True),
+                _c('show memory', 'Memória total, livre e usada', True),
+                _c('show temperature', 'Temperatura da fonte e do gabinete', True),
+            ]),
+            ('ONU', [
+                _c('show gpon onu summary', 'Contagem por PON: ativas, inativas, inválidas, total', True),
+                _c('show gpon onu unconfigured', 'ONUs descobertas e sem cadastro (com o modelo)', True),
+                _c('show gpon blacklist', 'ONUs barradas (UNKNOWN SERIAL = sem cadastro)', True),
+                _c('show interface {porta} onu status', 'Estado e potência de todas as ONUs da PON', True),
+                _c('show gpon onu {sn} status', 'Estado e potência da ONU (Power Level / RSSI)', True),
+                _c('show gpon onu {sn} summary', 'Resumo da ONU: PON, alias, modelo, firmware, distância, PPPoE', True),
+                _c('show gpon onu {sn} information', 'Estado detalhado da ONU (OMCI)', True),
+                _c('show gpon onu {sn} config-errors', 'Erros de configuração da ONU (vazio = nenhum)', True),
+                _c('show gpon onu {sn} model', 'Modelo da ONU', True),
+                _c('show running-config | include {sn}', 'Linhas de configuração da ONU', True),
+            ]),
+            ('Interfaces', [
+                _c('show interface description', 'Portas com estado e descrição', True),
+                _c('show ip interface brief', 'Interfaces, IP e estado', True),
+                _c('show interface {porta}', 'Detalhe da porta: taxa, pacotes, erros e descartes', True),
+            ]),
+            ('Sinal óptico', [
+                _c('show sfp', 'Resumo de todos os SFPs: modelo (PN), temperatura e estado', True),
+                _c('show interface {porta} sfp', 'Detalhe do SFP da porta (gponX/Y ou uplink): TX/RX em dBm', True),
+                _c('show gpon onu {sn} rssi', 'Sinal da ONU recebido pela OLT', True),
+            ]),
+            ('Configuração', [
+                _c('show running-config interface {porta}', 'Configuração só desta porta (com as ONUs da PON)', True),
+                _cfg('configure terminal\ninterface {porta}\nonu reset {sn}\nend', 'Reinicia a ONU (porta = PON dela)'),
+                _cfg('gpon enable-all-onus', 'Libera as ONUs barradas na blacklist'),
+                _cfg('copy running-config startup-config', 'Salva a configuração na flash'),
+            ]),
+            ('Backup e suporte', [
+                _cfg('copy startup-config ftp://{usuario}:{senha}@{ip}/{arquivo}',
+                     'Envia o backup (startup-config) para o servidor FTP'),
+                _cfg('copy ftp://{usuario}:{senha}@{ip}/{arquivo} startup-config',
+                     'Restaura o backup do FTP na startup-config (vale no próximo boot)'),
+                _cfg('copy tech-support ftp://{ip}/{arquivo} {usuario} {senha}',
+                     'Envia o log de tech-support para o servidor FTP'),
+            ]),
+        ],
+    },
     'cisco_ios': {
         'nome': 'Cisco IOS / IOS-XE',
         'aviso': '`terminal length 0` desliga a paginação nesta sessão.',
@@ -612,6 +668,8 @@ def identificar_familia(acesso):
         return 'huawei_olt' if re.search(r'\bma5[68]\d\d|\bolt\b', texto) else 'huawei_vrp'
     if 'datacom' in texto:
         return 'datacom_olt' if re.search(r'dm46\d\d|\bolt\b', texto) else 'datacom'
+    if 'parks' in texto or 'fiberlink' in texto:
+        return 'parks_olt'
     if 'cisco' in texto:
         return 'cisco_nxos' if re.search(r'nexus|nx-?os', texto) else 'cisco_ios'
     if 'juniper' in texto or re.search(r'\bmx\d', texto):

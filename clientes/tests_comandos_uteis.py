@@ -47,9 +47,20 @@ class IdentificarFamiliaTest(SimpleTestCase):
         self.assertEqual(cu.identificar_familia(_acesso(tipo='MIKROTIK BORDA')), 'mikrotik')
         self.assertEqual(cu.identificar_familia(_acesso(tipo='OLT HUAWEI CENTRO')), 'huawei_olt')
 
+    def test_parks(self):
+        for fab, nome in (('PARKS', 'Fiberlink 40016'), ('', 'OLT PARKS FIBERLINK 30028')):
+            self.assertEqual(cu.identificar_familia(_acesso(fab, nome)), 'parks_olt', nome)
+        self.assertEqual(cu.identificar_familia(_acesso(tipo='OLT PARKS ALIANÇA')), 'parks_olt')
+
+    def test_parks_backup_ftp(self):
+        cmds = {c['cmd']: c for g in cu.catalogo('parks_olt')['grupos'] for c in g['comandos']}
+        rest = cmds['copy ftp://{usuario}:{senha}@{ip}/{arquivo} startup-config']
+        self.assertTrue(rest['altera'])
+        self.assertEqual(rest['campos'], ['usuario', 'senha', 'ip', 'arquivo'])
+        self.assertTrue(cmds['show sfp']['conferido'])
+
     def test_fabricante_sem_catalogo(self):
-        for fab, nome in (('PARKS', 'Fiberlink 40016'),
-                          ('Intelbras', 'OLT INTELBRAS 8820i'), ('', '')):
+        for fab, nome in (('Intelbras', 'OLT INTELBRAS 8820i'), ('', '')):
             self.assertIsNone(cu.identificar_familia(_acesso(fab, nome)), nome)
 
 
@@ -89,10 +100,10 @@ class CatalogoTest(SimpleTestCase):
 
 
 class ConfiguracaoTest(SimpleTestCase):
-    def test_so_fiberhome_huawei_vrp_e_datacom_tem_comando_que_altera(self):
+    def test_so_fiberhome_huawei_vrp_datacom_e_parks_tem_comando_que_altera(self):
         for familia in cu.FAMILIAS:
             tem = any(c['altera'] for g in cu.catalogo(familia)['grupos'] for c in g['comandos'])
-            self.assertEqual(tem, familia.startswith('fiberhome') or familia in ('huawei_vrp', 'datacom'), familia)
+            self.assertEqual(tem, familia.startswith('fiberhome') or familia in ('huawei_vrp', 'datacom', 'parks_olt'), familia)
 
     def test_datacom_ativa_e_desativa_porta_com_commit(self):
         cmds = {c['cmd']: c for g in cu.catalogo('datacom')['grupos'] for c in g['comandos']}

@@ -578,8 +578,8 @@ têm a lâmpada. Abre pelo botão **💡 Comandos** no rodapé, pelo menu mobile
 e, sem modelo, o `tipo`. Famílias: `huawei_vrp` (S67xx, S5735, NE8000, ATN), `huawei_olt`
 (MA5800/MA5600), `datacom` / `datacom_olt` (DM46xx), `cisco_ios` / `cisco_nxos` (Nexus), `juniper`,
 `mikrotik`, `zte_c300` / `zte_titan` (C6xx), `raisecom`, `fiberhome_5k` (AN5516 — padrão para
-qualquer FiberHome) / `fiberhome_6k` (AN6000), `linux`, `proxmox`. Parks,
-Intelbras, VSOL e os outros sem catálogo, assim como acesso sem modelo nem tipo reconhecível, mostram
+qualquer FiberHome) / `fiberhome_6k` (AN6000), `parks_olt` (Parks Fiberlink, "parks" ou "fiberlink"
+no cadastro, desde 2026-12-15), `linux`, `proxmox`. Intelbras, VSOL e os outros sem catálogo, assim como acesso sem modelo nem tipo reconhecível, mostram
 um seletor "Tipo". A escolha fica no `localStorage` do navegador (`cu-familia-<id>`) e vai como
 `?familia=`.
 
@@ -611,6 +611,19 @@ No Datacom DmOS (2026-11-12) o mesmo par fica em Interfaces: `config` / `interfa
 porta vai no formato do config (`gigabit-ethernet 1/1/1`, com espaço), o mesmo das sugestões
 que vêm do backup. Senha/usuário entram pelos campos
 `{usuario}`/`{senha}`, nunca fixos no catálogo.
+
+Parks Fiberlink (2026-12-15): leitura toda conferida na OLT-P.MATA-11 (Fiberlink 30028, firmware
+6.3.0) — sistema, ONU (`show gpon onu summary`, `unconfigured`, `blacklist`, `show interface
+{porta} onu status`, `show gpon onu {sn} status|summary|information|config-errors|model|rssi`),
+interfaces e SFP (`show sfp`, `show interface {porta} sfp`). O `{sn}` aceita serial ou alias. Com
+⚠: `onu reset {sn}` dentro da PON, `gpon enable-all-onus`, `copy running-config startup-config`
+e, em "Backup e suporte", enviar o backup para FTP (`copy startup-config
+ftp://{usuario}:{senha}@{ip}/{arquivo}`), restaurar (`copy ftp://… startup-config`, vale no
+próximo boot) e enviar o tech-support (`copy tech-support ftp://{ip}/{arquivo} {usuario}
+{senha}`). Na Parks o filtro `| include` roda dentro do paginador: depois de `terminal length 0`
+ele é ignorado e sai a config inteira. Por isso o catálogo da Parks não tem `terminal length 0`.
+`show logging`, `show lacp` (comando incompleto), `show mac-address-table` e `show system`
+(desconhecidos) ficaram de fora.
 
 **Grupos são assuntos.** Cada grupo é um assunto (Sistema, Placas, ONU — consulta, ONU — sinal
 óptico, ONU — autorizar / remover, ONU — PPPoE / bridge, ONU — Wi-Fi / acesso remoto / TR-069,
