@@ -1837,6 +1837,7 @@ class AcaoOltPon(models.Model):
         ('provisionar', 'Provisionar ONU'),
         ('perfil',      'Criar srv/line profile'),
         ('remover',     'Remover ONU'),
+        ('calibrar_sfp', 'Calibração do SFP (sfp type)'),
     ]
 
     acesso         = models.ForeignKey('Acesso', on_delete=models.CASCADE, related_name='acoes_olt_pon')

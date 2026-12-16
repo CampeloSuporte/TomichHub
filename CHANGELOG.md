@@ -5,6 +5,20 @@ Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.0.0/).
 
 ---
 
+## [Não publicado] — 2026-12-16 (Scripts: calibração do SFP em OLT Parks)
+
+### Adicionado
+
+- **Calibração do SFP das PONs em OLT Parks.** Nova entrada
+  `[Parks OLT] Calibração do SFP das PONs (sfp type)` no ⚡ Scripts, dentro da aba ONU Parks.
+  Ela lê a calibração atual e o SFP de cada PON (`show interface gponX/Y` e `... sfp`) e a lista
+  de calibrações da própria OLT (`sfp type ?`). Depois recomenda como o tutorial da Parks:
+  `any-reset-preamble` nas 300xx/400xx, e nas 100xx/200xx a calibração do part-number do SFP.
+  Para aplicar, troca o `sfp type` das PONs marcadas, relê cada porta para confirmar e salva
+  com `copy running-config startup-config`. Antes de executar, a tela avisa quantas ONUs vão
+  perder o link. Fica auditado em `AcaoOltPon` (`calibrar_sfp`, migração 0134). Ver
+  `docs/olt_provisionamento_parks.md`.
+
 ## [Não publicado] — 2026-12-16 (Geolocalização: envio do geofeed à IP2Location)
 
 ### Adicionado
