@@ -353,3 +353,160 @@ class ProvisionarTest(SimpleTestCase):
         onu = [p for t, p in evs if t == 'onu'][0]
         self.assertIn('onu prks00d09caa iphost 1 pppoe username maria password segredo1', sh.enviados)
         self.assertNotIn('segredo1', onu['comandos'])
+
+
+# ─── Calibração do SFP (sfp type) — saídas reais da P.MATA-11, 16/12/2026 ────
+
+SH_INTERFACE = """Interface gpon1/1 is up, line protocol is up
+  index 4 mtu 12000
+  HWaddr: 00:04:16:0c:3b:8d
+  autonegotiation disabled speed-2.5G full-duplex
+  Transceiver type {tipo} (manually set)
+    input rate 463 Kbps, 316 pps, rxload 0%"""
+
+SH_SFP = """\tTransceiver in interface gpon1/1.
+----------------------------------------------
+Transceiver
+  Connector: SC
+  Laser Wavelength: 1490 nm
+  Nominal Bit Rate: 2500 Mbps
+Vendor
+  Name: TACLINK        
+  PN: WXTRGP22SSC1   
+  Rev: 000
+  SN: WX19053090002  
+Diagnostics (Internally Calibrated)
+  Temperature: 77.80 C
+  TX Output Power: 5.19 dBm
+  RX Input Power: -24.81 dBm"""
+
+AJUDA_SFP = """sfp type ?
+
+sfp type 
+  any                 Any Transceiver
+  any-reset-guard     TRX Reset performed during Guard-Time
+  any-reset-preamble  TRX Reset performed during Rx-burst-preamble
+  auto                Detect transceiver type (default).
+  hisense-ligent_e    Hisense-Ligent LTE3680P-BC
+  neophotonics_b      NeoPhotonics 38J0-6548E-ST+
+  superxon            Superxon SOGP4321-PSGA B+
+OLT-P.MATA-11(config-if)# sfp type """
+
+
+class CalibracaoParseTest(SimpleTestCase):
+    def test_interface(self):
+        r = pk.parse_interface_gpon(SH_INTERFACE.format(tipo='any-reset-preamble'))
+        self.assertEqual((r['tipo'], r['modo'], r['protocolo']), ('any-reset-preamble', 'manually set', 'up'))
+        # Tutorial: "superxon(manually set)", sem espaço.
+        self.assertEqual(pk.parse_interface_gpon('  Transceiver type superxon(manually set)')['tipo'], 'superxon')
+
+    def test_sfp(self):
+        s = pk.parse_sfp(SH_SFP)
+        self.assertEqual((s['vendor'], s['pn'], s['sn']), ('TACLINK', 'WXTRGP22SSC1', 'WX19053090002'))
+        self.assertEqual(s['temperatura'], '77.80 C')
+        self.assertTrue(s['presente'])
+        self.assertFalse(pk.parse_sfp('% Transceiver not present.')['presente'])
+
+    def test_ajuda(self):
+        tipos = [t['tipo'] for t in pk.parse_tipos_sfp(AJUDA_SFP)]
+        self.assertEqual(tipos[:3], ['any', 'any-reset-guard', 'any-reset-preamble'])
+        self.assertIn('hisense-ligent_e', tipos)
+        self.assertNotIn('sfp', tipos)
+        self.assertEqual(len(tipos), 7)
+
+    def test_familia(self):
+        self.assertEqual(pk.familia_parks('OLT PARKS FIBERLINK 30028'), '300xx/400xx')
+        self.assertEqual(pk.familia_parks('Fiberlink 40016'), '300xx/400xx')
+        self.assertEqual(pk.familia_parks('Fiberlink 20008'), '100xx/200xx')
+        self.assertEqual(pk.familia_parks('OLT PARKS'), '')
+
+
+class CalibracaoRecomendacaoTest(SimpleTestCase):
+    tipos = pk.parse_tipos_sfp(AJUDA_SFP)
+
+    def test_300xx_sempre_any_reset_preamble(self):
+        tipo, _ = pk.recomendar_calibracao('300xx/400xx', pk.parse_sfp(SH_SFP), self.tipos)
+        self.assertEqual(tipo, 'any-reset-preamble')
+
+    def test_100xx_pela_tabela_do_tutorial(self):
+        tipos = self.tipos + [{'tipo': 'hisense_ligent_c', 'descricao': 'Hisense-Ligent C'}]
+        tipo, _ = pk.recomendar_calibracao('100xx/200xx', {'pn': 'LTE3680P-BC+'}, tipos)
+        self.assertEqual(tipo, 'hisense_ligent_c')
+
+    def test_100xx_pela_descricao_da_olt(self):
+        tipo, _ = pk.recomendar_calibracao('100xx/200xx', {'pn': 'LTE3680P-BC+'}, self.tipos)
+        self.assertEqual(tipo, 'hisense-ligent_e')
+        tipo, _ = pk.recomendar_calibracao('', {'pn': 'SOGP4321-PSGA'}, self.tipos)
+        self.assertEqual(tipo, 'superxon')
+
+    def test_sem_correspondencia_fica_manual(self):
+        self.assertEqual(pk.recomendar_calibracao('100xx/200xx', {'pn': 'WXTRGP22SSC1'}, self.tipos)[0], '')
+        self.assertEqual(pk.recomendar_calibracao('100xx/200xx', {}, self.tipos)[0], '')
+
+
+class ShellCalibracao:
+    def __init__(self, recusa=None, ignora=False):
+        self.tipo = {'gpon1/1': 'auto', 'gpon1/2': 'auto'}
+        self.enviados, self.pon, self.recusa, self.ignora = [], None, recusa, ignora
+
+    def enviar(self, cmd, max_wait=60, esperar=None):
+        self.enviados.append(cmd)
+        if cmd.startswith('interface '):
+            self.pon = cmd.split()[1]
+        elif cmd.startswith('sfp type '):
+            if self.recusa and self.pon == self.recusa:
+                return '% Invalid input detected.'
+            if not self.ignora:
+                self.tipo[self.pon] = cmd.split()[2]
+        elif cmd.startswith('show interface ') and not cmd.endswith(' sfp'):
+            return SH_INTERFACE.format(tipo=self.tipo[cmd.split()[2]])
+        elif cmd.endswith(' sfp'):
+            return SH_SFP
+        return ''
+
+    def salvar(self):
+        self.enviados.append(pk.SALVAR)
+        return True, '%SYS-5: Configuration saved.'
+
+    def fechar(self):
+        pass
+
+
+class CalibrarTest(SimpleTestCase):
+    def rodar(self, shell, pons, tipo):
+        with mock.patch.object(pk, 'ShellParks', return_value=shell), \
+                mock.patch.object(pk, '_ajuda_sfp', return_value=AJUDA_SFP):
+            return pk.calibrar(mock.Mock(), pons, tipo)
+
+    def test_aplica_confere_e_salva(self):
+        sh = ShellCalibracao()
+        status, log, msg, portas = self.rodar(sh, ['gpon1/1', 'gpon1/2'], 'any-reset-preamble')
+        self.assertEqual(status, 'sucesso', msg)
+        self.assertEqual(sh.tipo, {'gpon1/1': 'any-reset-preamble', 'gpon1/2': 'any-reset-preamble'})
+        self.assertTrue(all(p['confirmado'] for p in portas))
+        self.assertEqual(sh.enviados[-1], pk.SALVAR)
+
+    def test_tipo_fora_da_lista_nao_toca(self):
+        sh = ShellCalibracao()
+        status, _, msg, _ = self.rodar(sh, ['gpon1/1'], 'hisense_ligent_c')
+        self.assertEqual(status, 'erro')
+        self.assertNotIn('configure terminal', sh.enviados)
+        self.assertNotIn(pk.SALVAR, sh.enviados)
+
+    def test_recusa_na_segunda_pon_e_parcial(self):
+        sh = ShellCalibracao(recusa='gpon1/2')
+        status, _, msg, portas = self.rodar(sh, ['gpon1/1', 'gpon1/2'], 'any-reset-preamble')
+        self.assertEqual(status, 'parcial')
+        self.assertIn('Invalid input', msg)
+        self.assertIn(pk.SALVAR, sh.enviados)
+
+    def test_nao_confirmado_na_releitura(self):
+        sh = ShellCalibracao(ignora=True)
+        status, _, msg, portas = self.rodar(sh, ['gpon1/1'], 'any-reset-preamble')
+        self.assertEqual(status, 'erro')
+        self.assertFalse(portas[0]['confirmado'])
+
+    def test_comandos(self):
+        self.assertEqual(pk.comandos_calibracao(['gpon1/1'], 'any-reset-preamble'),
+                         ['configure terminal', 'interface gpon1/1', 'sfp type any-reset-preamble', 'exit',
+                          'end', pk.SALVAR])

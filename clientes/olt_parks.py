@@ -898,3 +898,194 @@ def remover_onu(acesso, sn, pon):
     finally:
         if shell:
             shell.fechar()
+
+
+# ─── Calibração do SFP da PON (`sfp type`) ───────────────────────────────────
+#
+# Tutorial da Parks: nas OLTs 300xx/400xx a calibração correta é
+# `any-reset-preamble` qualquer que seja o SFP; nas 100xx/200xx depende do
+# fabricante/part-number (ex.: HISENSE LTE3680P-BC+ → hisense_ligent_c).
+# Trocar o `sfp type` derruba o link de todas as ONUs da PON até reativarem.
+#
+# A lista de tipos é a da própria OLT (`sfp type ?` em config-if), porque muda
+# entre famílias: na 30028 (P.MATA-11, 16/12/2026) é `hisense-ligent_e`, com
+# hífen, onde o tutorial da 100xx escreve `hisense_ligent_c`.
+
+CALIBRACAO_ANY = 'any-reset-preamble'
+# Part-number → calibração recomendada nas 100xx/200xx (tabela do tutorial),
+# usada só quando o tipo existe na lista que a OLT devolveu.
+CALIBRACAO_POR_PN = {'LTE3680PBC': 'hisense_ligent_c'}
+MAX_PONS_CALIBRACAO = 16
+
+_TIPO_SFP_RE = re.compile(r'^[a-z0-9][a-z0-9_\-]{0,40}$')
+_TRANSCEIVER_RE = re.compile(r'Transceiver type\s+([A-Za-z0-9_\-]+)\s*(?:\(([^)]*)\))?')
+_LINE_RE = re.compile(r'^Interface (\S+) is ([\w ]+?), line protocol is (\w+)', re.M)
+_AJUDA_TIPO_RE = re.compile(r'^\s{1,4}([a-z0-9][a-z0-9_\-]*)\s{2,}(\S.*?)\s*$', re.M)
+
+
+def familia_parks(modelo):
+    """'300xx/400xx', '100xx/200xx' ou '' pelo número do modelo
+    (`OLT PARKS FIBERLINK 30028`, `Fiberlink 40016`, `30024`…)."""
+    m = re.search(r'(?<!\d)([1-4])\d{4}(?!\d)', str(modelo or ''))
+    if not m:
+        return ''
+    return '300xx/400xx' if m.group(1) in '34' else '100xx/200xx'
+
+
+def parse_interface_gpon(saida):
+    """`show interface gponX/Y` → tipo de transceiver configurado e estado."""
+    r = {'tipo': '', 'modo': '', 'estado': '', 'protocolo': ''}
+    m = _TRANSCEIVER_RE.search(saida or '')
+    if m:
+        r['tipo'], r['modo'] = m.group(1), (m.group(2) or '').strip()
+    m = _LINE_RE.search(saida or '')
+    if m:
+        r['estado'], r['protocolo'] = m.group(2).strip(), m.group(3)
+    return r
+
+
+def parse_sfp(saida):
+    """`show interface gponX/Y sfp` → fabricante, PN, SN e o DDM."""
+    texto = saida or ''
+
+    def campo(rotulo, bloco=texto):
+        m = re.search(rf'^\s*{rotulo}:\s*(.*?)\s*$', bloco, re.M)
+        return m.group(1) if m else ''
+
+    vendor = texto.split('Vendor', 1)[1] if '\nVendor' in texto else ''
+    r = {'vendor': campo('Name', vendor) if vendor else '',
+         'pn': campo('PN', vendor) if vendor else '',
+         'sn': campo('SN', vendor) if vendor else '',
+         'temperatura': campo('Temperature'), 'tx': campo('TX Output Power'),
+         'rx': campo('RX Input Power'), 'comprimento': campo('Laser Wavelength')}
+    r['presente'] = bool(r['vendor'] or r['pn'])
+    return r
+
+
+def parse_tipos_sfp(ajuda):
+    """Saída do `sfp type ?` → [{'tipo', 'descricao'}] na ordem da OLT."""
+    vistos, tipos = set(), []
+    for m in _AJUDA_TIPO_RE.finditer(ajuda or ''):
+        tipo = m.group(1)
+        if tipo in vistos or tipo in ('sfp', 'type') or not _TIPO_SFP_RE.match(tipo):
+            continue
+        vistos.add(tipo)
+        tipos.append({'tipo': tipo, 'descricao': m.group(2)})
+    return tipos
+
+
+def _norm_pn(texto):
+    return re.sub(r'[^A-Z0-9]', '', str(texto or '').upper())
+
+
+def recomendar_calibracao(familia, sfp, tipos):
+    """(tipo, motivo) — '' quando não há como recomendar com segurança."""
+    nomes = {t['tipo'] for t in tipos}
+    if familia == '300xx/400xx':
+        if not tipos or CALIBRACAO_ANY in nomes:
+            return CALIBRACAO_ANY, 'OLT 300xx/400xx: any-reset-preamble para qualquer SFP (tutorial Parks).'
+        return '', 'OLT 300xx/400xx, mas a OLT não lista any-reset-preamble.'
+    pn = _norm_pn((sfp or {}).get('pn'))
+    if not pn:
+        return '', 'Sem SFP/part-number lido — escolha a calibração manualmente.'
+    for chave, tipo in CALIBRACAO_POR_PN.items():
+        if pn.startswith(chave) and tipo in nomes:
+            return tipo, f'Tabela do tutorial Parks: {sfp["pn"]} → {tipo}.'
+    # Descrição da ajuda traz o PN de referência: "Hisense-Ligent LTE3680P-BC".
+    melhor, tam = '', 0
+    for t in tipos:
+        partes = t['descricao'].split(None, 1)
+        ref = _norm_pn(partes[1] if len(partes) > 1 else '')
+        if len(ref) >= 6 and (pn.startswith(ref) or ref.startswith(pn)) and len(ref) > tam:
+            melhor, tam = t['tipo'], len(ref)
+    if melhor:
+        return melhor, f'A OLT descreve {melhor} com o part-number deste SFP ({sfp["pn"]}).'
+    return '', f'Nenhuma calibração da OLT cita o PN {sfp["pn"]} — consulte a tabela da Parks.'
+
+
+def comandos_calibracao(pons, tipo):
+    cmds = ['configure terminal']
+    for pon in pons:
+        cmds += [f'interface {pon}', f'sfp type {tipo}', 'exit']
+    return cmds + ['end', SALVAR]
+
+
+def _ajuda_sfp(shell, pon):
+    """`sfp type ?` dentro da PON (só lê). O `?` responde sem Enter; os
+    backspaces apagam a linha que a CLI redesenha, e `end` sai sem gravar."""
+    shell.enviar('configure terminal')
+    shell.enviar(f'interface {pon}')
+    prefixo = 'sfp type '
+    shell.proc.send((prefixo + '?').encode())
+    time.sleep(1.5)
+    ajuda = shell._drenar(1.5)
+    shell.proc.send(b'\x08' * (len(prefixo) + 2))
+    shell._drenar(0.6)
+    shell.enviar('end')
+    return ajuda
+
+
+def ler_calibracao(shell, pon):
+    sh_if = shell.enviar(f'show interface {pon}')
+    sh_sfp = shell.enviar(f'show interface {pon} sfp')
+    r = {'pon': pon, **parse_interface_gpon(sh_if), 'sfp': parse_sfp(sh_sfp)}
+    r['erro'] = erro_cli(sh_if)
+    return r, f'# show interface {pon}\n{sh_if}\n\n# show interface {pon} sfp\n{sh_sfp}'
+
+
+def ler_calibracoes_acesso(acesso, pons):
+    """(portas, tipos, saída) — leitura pura de cada PON + a lista de tipos."""
+    shell = ShellParks(acesso)
+    try:
+        portas, saidas = [], []
+        for pon in pons:
+            r, s = ler_calibracao(shell, pon)
+            portas.append(r)
+            saidas.append(s)
+        tipos = parse_tipos_sfp(_ajuda_sfp(shell, pons[0])) if pons else []
+        return portas, tipos, '\n\n'.join(saidas)
+    finally:
+        shell.fechar()
+
+
+def calibrar(acesso, pons, tipo):
+    """Confere o tipo na ajuda da OLT, grava `sfp type` em cada PON, relê o
+    `show interface` para confirmar e salva na flash. (status, log, msg, portas)."""
+    shell = None
+    log, portas = [], []
+    try:
+        shell = ShellParks(acesso)
+        tipos = {t['tipo'] for t in parse_tipos_sfp(_ajuda_sfp(shell, pons[0]))}
+        log.append(f'# sfp type ? ({pons[0]}): {", ".join(sorted(tipos)) or "nenhum tipo lido"}')
+        if tipo not in tipos:
+            return 'erro', '\n'.join(log), f'A OLT não aceita a calibração "{tipo}" — nada foi alterado.', []
+        ok, err = aplicar(shell, ['configure terminal'], log)
+        alterou = False
+        for pon in pons:
+            if not ok:
+                break
+            ok, err = aplicar(shell, [f'interface {pon}', f'sfp type {tipo}', 'exit'], log)
+            alterou = alterou or ok
+        shell.enviar('end')
+        log.append('end')
+        for pon in pons:
+            r, s = ler_calibracao(shell, pon)
+            r['confirmado'] = r['tipo'] == tipo
+            portas.append(r)
+            log.append(s.split('\n\n# show interface', 1)[0])
+        if alterou:
+            salvo, saida = shell.salvar()
+            log.append(f'{SALVAR}\n{saida}')
+        else:
+            salvo = False
+        confirmadas = sum(1 for p in portas if p['confirmado'])
+        if ok and confirmadas == len(pons):
+            msg = f'Calibração {tipo} aplicada em {confirmadas} PON(s)' + \
+                  (' e salva.' if salvo else ', mas a OLT não confirmou o salvamento — salve manualmente.')
+            return 'sucesso', '\n'.join(log), msg, portas
+        status = 'parcial' if confirmadas else 'erro'
+        msg = (err + ' — ' if err else '') + f'{confirmadas}/{len(pons)} PON(s) com {tipo} confirmado.'
+        return status, '\n'.join(log), msg, portas
+    finally:
+        if shell:
+            shell.fechar()

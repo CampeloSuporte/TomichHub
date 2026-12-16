@@ -7,6 +7,8 @@ Provisionamento de ONU em OLT Parks — endpoints da aba "ONU Parks" do painel
     POST acessos/<id>/onu-pk/executar/    preview (JSON) ou execução (SSE)
     POST acessos/<id>/onu-pk/perfis/      criar bandwidth/flow/vlan-translation + VLAN
     POST acessos/<id>/onu-pk/remover/     remove a ONU recém-provisionada
+    POST acessos/<id>/onu-pk/sfp/         calibração (`sfp type`) e SFP de cada PON, ao vivo
+    POST acessos/<id>/onu-pk/sfp/aplicar/ troca o `sfp type` das PONs (preview ou execução)
 
 Como no Datacom, tudo roda pela conexão própria do servidor (o `ssh` do
 sistema via pexpect — o Paramiko derruba a CLI da Parks).
@@ -294,3 +296,99 @@ def onu_pk_remover(request, acesso_id):
         escrita=True, comandos='\n'.join(comandos), output=saida[:200_000], status=status)
     logger.warning(f'Remover ONU Parks {sn} em {acesso} {pon} por {request.user} — {status}: {msg}')
     return JsonResponse({'status': status, 'saida': saida, 'msg': msg})
+
+
+def _pons_pedidas(body, backup):
+    pons = body.get('pons')
+    if not pons:
+        return sorted(backup['pons'], key=pk._chave_pon)
+    if not isinstance(pons, list):
+        raise pk.ProvisionamentoInvalido('Lista de PONs inválida.')
+    pons = [str(p).strip() for p in pons]
+    fora = [p for p in pons if p not in backup['pons']]
+    if fora:
+        raise pk.ProvisionamentoInvalido(f'PON fora do backup: {", ".join(fora[:5])}.')
+    if len(set(pons)) != len(pons):
+        raise pk.ProvisionamentoInvalido('PON repetida na lista.')
+    return sorted(pons, key=pk._chave_pon)
+
+
+@login_required(login_url='login')
+@require_http_methods(['POST'])
+@ferramenta_instancia_required('scripts')
+def onu_pk_sfp(request, acesso_id):
+    """Leitura pura: `show interface gponX/Y` + `... sfp` de cada PON e a
+    lista de calibrações da OLT (`sfp type ?`), com a recomendação do
+    tutorial da Parks para cada porta."""
+    acesso, backup, log, erro = _carregar(request, acesso_id)
+    if erro:
+        return erro
+    body = _json(request)
+    if body is None:
+        return JsonResponse({'error': 'JSON inválido'}, status=400)
+    try:
+        pons = _pons_pedidas(body, backup)
+    except pk.ProvisionamentoInvalido as e:
+        return JsonResponse({'error': str(e)}, status=422)
+    modelo = str(acesso.modelo or '')
+    familia = pk.familia_parks(modelo) or pk.familia_parks(acesso.tipo)
+    try:
+        portas, tipos, saida = pk.ler_calibracoes_acesso(acesso, pons)
+    except Exception as e:
+        logger.warning(f'calibração SFP Parks em {acesso}: {e}')
+        return JsonResponse({'error': f'Falha ao consultar a OLT: {e}'}, status=502)
+    for p in portas:
+        p['recomendado'], p['motivo'] = pk.recomendar_calibracao(familia, p['sfp'], tipos)
+        p['onus'] = len(backup['pons'].get(p['pon'], {}).get('onus', {}))
+    return JsonResponse({'familia': familia, 'modelo': modelo, 'portas': portas, 'tipos': tipos,
+                         'saida': saida, 'calibracao_any': pk.CALIBRACAO_ANY})
+
+
+@login_required(login_url='login')
+@require_http_methods(['POST'])
+@ferramenta_instancia_required('scripts')
+def onu_pk_sfp_aplicar(request, acesso_id):
+    """body: {"pons": [...], "tipo": "any-reset-preamble", "acao": "preview"|"executar"}.
+    Derruba o link de todas as ONUs das PONs até reativarem."""
+    acesso, backup, log, erro = _carregar(request, acesso_id)
+    if erro:
+        return erro
+    body = _json(request)
+    if body is None:
+        return JsonResponse({'error': 'JSON inválido'}, status=400)
+    tipo = str(body.get('tipo') or '').strip()
+    if not pk._TIPO_SFP_RE.match(tipo):
+        return JsonResponse({'error': 'Escolha a calibração (sfp type).'}, status=422)
+    if not body.get('pons'):
+        return JsonResponse({'error': 'Selecione pelo menos uma PON.'}, status=422)
+    try:
+        pons = _pons_pedidas(body, backup)
+    except pk.ProvisionamentoInvalido as e:
+        return JsonResponse({'error': str(e)}, status=422)
+    if len(pons) > pk.MAX_PONS_CALIBRACAO:
+        return JsonResponse({'error': f'No máximo {pk.MAX_PONS_CALIBRACAO} PONs por vez.'}, status=422)
+    onus = sum(len(backup['pons'][p]['onus']) for p in pons)
+    comandos = pk.comandos_calibracao(pons, tipo)
+    if body.get('acao') != 'executar':
+        return JsonResponse({'comandos': comandos, 'onus': onus})
+    lock = f'onupk:lock:{acesso.id}'
+    if not cache.add(lock, request.user.username, _LOCK_TTL):
+        return JsonResponse({'error': f'{cache.get(lock) or "Outro usuário"} já está mexendo nesta OLT.'},
+                            status=409)
+    try:
+        status, saida, msg, portas = pk.calibrar(acesso, pons, tipo)
+    except Exception as e:
+        status, saida, msg, portas = 'erro', '', f'Falha ao conectar: {e}', []
+    finally:
+        cache.delete(lock)
+    AcaoOltPon.objects.create(
+        acesso=acesso, usuario=request.user, acao='calibrar_sfp', slot=pons[0] if len(pons) == 1 else f'{len(pons)} PONs',
+        portas=','.join(pons)[:64], onts_afetadas=onus, escrita=True,
+        comandos='\n'.join(comandos), output=saida[:200_000], status=status)
+    logger.warning(f'Calibração SFP Parks {tipo} em {acesso} {pons} por {request.user} — {status}: {msg}')
+    backup_agendado = False
+    if status != 'erro':
+        from .onu_prov_views import _agendar_backup
+        backup_agendado = _agendar_backup(acesso, request.user)
+    return JsonResponse({'status': status, 'saida': saida, 'msg': msg, 'portas': portas,
+                         'backup': 'agendado' if backup_agendado else ''})

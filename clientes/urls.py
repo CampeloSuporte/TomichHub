@@ -176,6 +176,8 @@ urlpatterns = [
     path('acessos/<int:acesso_id>/onu-pk/executar/', onupk.onu_pk_executar, name='onu_pk_executar'),
     path('acessos/<int:acesso_id>/onu-pk/perfis/', onupk.onu_pk_perfis, name='onu_pk_perfis'),
     path('acessos/<int:acesso_id>/onu-pk/remover/', onupk.onu_pk_remover, name='onu_pk_remover'),
+    path('acessos/<int:acesso_id>/onu-pk/sfp/', onupk.onu_pk_sfp, name='onu_pk_sfp'),
+    path('acessos/<int:acesso_id>/onu-pk/sfp/aplicar/', onupk.onu_pk_sfp_aplicar, name='onu_pk_sfp_aplicar'),
 
     path('acessos/<int:acesso_id>/web-rota/', views.acesso_web_rota, name='acesso_web_rota'),
     re_path(r'^acessos/(?P<acesso_id>[0-9]+)/web/(?P<porta>[0-9]+)/(?P<scheme>https?)(?P<path>/.*)?$', views.proxy_web_acesso, name='proxy_web_acesso'),

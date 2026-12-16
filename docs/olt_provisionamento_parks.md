@@ -26,6 +26,7 @@ Modelo, ou no tipo do acesso), o menu mostra e a aba **ONU Parks** aparece:
 | `[Parks OLT] Criar perfis ONU Bridge` | criação de perfis, flow `pbmp 1` |
 | `[Parks OLT] Criar perfis ONU Router` | criação de perfis, flow `veip` |
 | `[Parks OLT] Criar perfis PPPoE pela OLT` | criação de perfis, flow `iphost 1` |
+| `[Parks OLT] Calibração do SFP das PONs (sfp type)` | lê e troca o `sfp type` de cada PON (ver abaixo) |
 
 Se o backup não tiver `interface gponX/Y` + `gpon profile flow|bandwidth`, o endpoint
 recusa com 422.
@@ -147,6 +148,42 @@ Cada ONU que entrou ganha o botão **🗑 Remover ONU**. O CRM confere com
 `show gpon onu SN summary` que o serial está na mesma PON e grava `no onu SN` +
 `copy running-config startup-config`.
 
+## Calibração do SFP da PON (`sfp type`)
+
+Segue o tutorial da Parks. **Trocar a calibração derruba o link de todas as ONUs da PON**
+até elas reativarem; a tela avisa, e a confirmação mostra quantas ONUs caem.
+
+- **Leitura** (`onu-pk/sfp/`, só lê): para cada PON do backup, `show interface gponX/Y`
+  (linha `Transceiver type any-reset-preamble (manually set)`) e
+  `show interface gponX/Y sfp` (fabricante, PN, SN, temperatura, TX). A lista de
+  calibrações é a da própria OLT: `sfp type ?` dentro de `interface gponX/Y`. O `?`
+  responde sem Enter; o CRM apaga a linha com backspace e sai com `end`, sem gravar.
+  Isso importa porque a lista muda entre famílias: na 30028 é `hisense-ligent_e` (hífen),
+  onde o tutorial da 100xx escreve `hisense_ligent_c`.
+- **Recomendação** (`olt_parks.recomendar_calibracao`): a família sai do número do Modelo
+  (`familia_parks`: 3xxxx/4xxxx ou 1xxxx/2xxxx). Nas **300xx/400xx** a calibração é sempre
+  `any-reset-preamble`, qualquer que seja o SFP. Nas **100xx/200xx** o CRM usa a tabela do
+  tutorial (`CALIBRACAO_POR_PN`: LTE3680P-BC+ → `hisense_ligent_c`) e, se não achar,
+  procura na ajuda da OLT o tipo cuja descrição cita o PN do SFP
+  ("Hisense-Ligent LTE3680P-BC"). Se nada bater, fica "? manual" e o operador escolhe.
+  Vêm marcadas as PONs com recomendação diferente da atual.
+- **Aplicar** (`onu-pk/sfp/aplicar/`, até 16 PONs): o CRM confere de novo que o tipo está
+  na ajuda da OLT (se não estiver, nada é tocado), grava
+
+      configure terminal
+      interface gpon1/1
+      sfp type any-reset-preamble
+      exit
+      end
+      copy running-config startup-config
+
+  e relê `show interface` de cada PON para confirmar o tipo. O resultado é `sucesso` (todas
+  confirmadas), `parcial` (algumas) ou `erro`. Fica auditado em `AcaoOltPon` com
+  `acao='calibrar_sfp'` e o número de ONUs das PONs, e agenda um backup.
+
+Nos backups de 16/12/2026, as 89 OLTs Parks (todas 30024/30028/40016) já usam
+`sfp type any-reset-preamble`; só a acesso 572 tinha 2 PONs sem a linha (tipo `auto`).
+
 ## Endpoints
 
 | Método | URL | |
@@ -156,6 +193,8 @@ Cada ONU que entrou ganha o botão **🗑 Remover ONU**. O CRM confere com
 | POST | `acessos/<id>/onu-pk/executar/` | `preview: true` (JSON) ou execução (SSE) |
 | POST | `acessos/<id>/onu-pk/perfis/` | `acao: preview|executar` |
 | POST | `acessos/<id>/onu-pk/remover/` | `acao: preview|executar` |
+| POST | `acessos/<id>/onu-pk/sfp/` | calibração + SFP de cada PON e `sfp type ?`, ao vivo |
+| POST | `acessos/<id>/onu-pk/sfp/aplicar/` | `{pons, tipo, acao: preview|executar}` |
 
 Permissão igual às outras abas: backoffice + ferramenta `scripts` + acesso ao host.
 Um lock por OLT (`onupk:lock:<id>`, 15 min) impede dois provisionamentos ao mesmo tempo.
@@ -168,3 +207,8 @@ Um lock por OLT (`onupk:lock:<id>`, 15 min) impede dois provisionamentos ao mesm
 - A escrita (`onu add` + atributos + `copy`) segue a forma vista nas sessões gravadas dos
   operadores, mas **ainda não foi executada pelo CRM** numa OLT. A primeira ONU real
   deve ser acompanhada pelo log da aba.
+- Calibração do SFP, leitura ao vivo em 16/12/2026 na OLT-P.MATA-11 (acesso 558):
+  gpon1/1, 1/2 e 1/8 em `any-reset-preamble (manually set)`, SFP TACLINK
+  WXTRGP22SSC1, 18 tipos no `sfp type ?`, 11,5 s para 3 PONs. A porta foi conferida
+  depois do `?` e continuou igual. A **troca** do `sfp type` não foi executada pelo CRM
+  (derruba ONUs em produção); os testes cobrem gravar, recusar, parcial e não confirmar.
