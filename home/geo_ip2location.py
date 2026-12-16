@@ -101,7 +101,12 @@ def montar_email(bloco_rir, url, linhas, org='', asn='', contato='', nome='', ob
         'WHOIS of the block (geofeed: attribute at Registro.br / LACNIC).',
     ]
     if linhas:
-        corpo += ['', 'Current content of the geofeed:', '']
+        corpo += ['', 'Please update EACH prefix below to the location listed:', '']
+        for l in linhas:
+            pref, pais, reg, cid = (l.split(',') + ['', '', '', ''])[:4]
+            local = ', '.join(x for x in (cid, reg, pais) if x)
+            corpo.append(f'  {pref:<20} -> {local}')
+        corpo += ['', 'Geofeed content (RFC 8805):', '']
         corpo += [f'  {l}' for l in linhas]
     if observacao:
         corpo += ['', observacao]
