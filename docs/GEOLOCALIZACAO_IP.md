@@ -221,8 +221,11 @@ atualizada uma vez por mês.
   bloco alocado que contém o prefixo (`bloco_alocado_de`, pelo `bloco_rir` dos `GeofeedBloco`) e
   manda o link `/geofeed/bloco/<slug>.csv` dele. O `GeofeedBloco` do prefixo é gravado **antes** do
   envio, para o link já trazer a linha corrigida.
-- O e-mail (em inglês) traz bloco, ASN, organização, URL do geofeed, o conteúdo atual do arquivo e
-  o pedido de tipo de uso **ISP (Fixed Line)**, não DCH. Usa o SMTP de Configurações.
+- O e-mail (em inglês) traz bloco, ASN, organização, URL do geofeed, o pedido de tipo de uso
+  **ISP (Fixed Line)**, não DCH, e a lista **de cada prefixo do bloco com o local dele**
+  (`186.65.78.0/24 -> Rio de Janeiro, BR-RJ, BR`), seguida do conteúdo RFC 8805 do arquivo. Vai **um
+  e-mail por bloco alocado**, não um por /24: o arquivo é o mesmo, e pedidos repetidos ao suporte
+  tendem a ser tratados como duplicados. Usa o SMTP de Configurações.
 - Cada envio grava um `CorrecaoGeoIP` com o destino `{'label': 'IP2Location', 'message_id': ...,
   'geofeed_url': ..., 'recebido': False}` no `destinos_email` (só ASCII — banco SQL_ASCII).
 
@@ -237,6 +240,12 @@ atualizada uma vez por mês.
   `GET /homeferramentas/geo/<id>/confirmar-ip2location/`.
 - Se o e-mail de contato não for a conta do SMTP, a resposta vai para outra caixa e a confirmação
   automática não a enxerga — o envio avisa.
+
+**Primeiro envio real (16/12/2026):** `186.65.76.0/22` (CONECTA ISP, AS272418), de
+`noc@tomich.com.br`, link `https://crm.tomich.com.br/homeferramentas/geo/geofeed/bloco/186.65.76.0_22.csv`
+(o mesmo do atributo `geofeed:` no WHOIS do Registro.br) — `CorrecaoGeoIP` nº 20. Um minuto depois:
+sem devolução e ainda sem resposta da IP2Location; a task acompanha. Antes do envio, o `186.65.78.0/24`
+teve a cidade corrigida de "Realengo" (bairro) para "Rio de Janeiro".
 
 **Cidade sem acento:** o CSV continua saindo sem acento (`_sem_acentos`), porque foi o formato que o
 validador do Registro.br aceitou em 31/08/2026. Bairro no campo City (ex.: "Realengo") deve virar a

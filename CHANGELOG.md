@@ -17,8 +17,15 @@ Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.0.0/).
   observação) e o novo destino **IP2Location** no modal de correção. Cada envio vai para o
   Histórico. A cada 2 horas o Celery procura na caixa IMAP a resposta da IP2Location (pelo
   Message-ID do e-mail ou pelo bloco citado) e marca "IP2Location recebeu", com data e assunto.
-  O botão "Conferir recebimento IP2Location" faz a mesma busca na hora. Ver
-  `docs/GEOLOCALIZACAO_IP.md`.
+  O botão "Conferir recebimento IP2Location" faz a mesma busca na hora. O e-mail lista cada
+  prefixo do bloco com o seu local e pede a atualização de cada um (um e-mail por bloco alocado,
+  não um por /24). Ver `docs/GEOLOCALIZACAO_IP.md`.
+
+### Corrigido
+
+- **Geofeed da CONECTA ISP: cidade do `186.65.78.0/24`.** Estava "Realengo", que é bairro; passou
+  a "Rio de Janeiro", como pede a coluna City do RFC 8805. Em seguida o geofeed de
+  `186.65.76.0/22` foi enviado à IP2Location (correção nº 20 no Histórico).
 
 ## [Não publicado] — 2026-12-15 (Scripts: provisionamento de ONU em OLT Parks)
 
