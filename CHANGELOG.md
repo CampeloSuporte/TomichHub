@@ -5,6 +5,21 @@ Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.0.0/).
 
 ---
 
+## [Não publicado] — 2026-12-16 (Geolocalização: envio do geofeed à IP2Location)
+
+### Adicionado
+
+- **Envio do geofeed à IP2Location, com confirmação de recebimento.** A IP2Location não tem
+  formulário de correção nem API: o pedido vai por e-mail para `support@ip2location.com` com o
+  **link** do geofeed do bloco alocado (ela não aceita CSV anexado), pedindo o tipo de uso ISP em
+  vez de Data Center. Dá para enviar de dois lugares em Ferramentas → Geolocalização de IP: o
+  botão **IP2Location** em cada linha de "URLs por bloco alocado" (com ASN, organização e
+  observação) e o novo destino **IP2Location** no modal de correção. Cada envio vai para o
+  Histórico. A cada 2 horas o Celery procura na caixa IMAP a resposta da IP2Location (pelo
+  Message-ID do e-mail ou pelo bloco citado) e marca "IP2Location recebeu", com data e assunto.
+  O botão "Conferir recebimento IP2Location" faz a mesma busca na hora. Ver
+  `docs/GEOLOCALIZACAO_IP.md`.
+
 ## [Não publicado] — 2026-12-15 (Scripts: provisionamento de ONU em OLT Parks)
 
 ### Adicionado
