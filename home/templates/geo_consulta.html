@@ -266,6 +266,59 @@
 </div>
 
 <!-- ── Modal de resposta do RIR ──────────────────────────────────────────── -->
+<!-- Modal: enviar geofeed à IP2Location -->
+<div id="geo-modal-ip2"
+  style="display:none;position:fixed;inset:0;z-index:1070;background:rgba(0,0,0,.78);overflow:auto">
+  <div style="max-width:560px;margin:60px auto;padding:0 16px 40px">
+    <div style="background:#0d1117;border:1px solid rgba(255,140,66,.2);border-radius:12px;
+                box-shadow:0 8px 40px rgba(0,0,0,.7)">
+      <div style="padding:14px 20px;border-bottom:1px solid #21262d;display:flex;align-items:center;gap:10px">
+        <i class="fas fa-paper-plane" style="color:#ff8c42"></i>
+        <span style="font-weight:600;color:#e6edf3">Enviar geofeed à IP2Location</span>
+        <button onclick="document.getElementById('geo-modal-ip2').style.display='none'"
+          style="margin-left:auto;background:none;border:none;color:rgba(88,166,255,.4);font-size:1.2rem;cursor:pointer">&times;</button>
+      </div>
+      <div style="padding:16px 20px;font-size:.82rem;color:#aaa">
+        <p style="margin:0 0 10px">
+          A IP2Location não tem formulário de correção: o pedido vai por e-mail para
+          <strong style="color:#e6edf3">support@ip2location.com</strong> com o <strong>link</strong> do geofeed
+          (ela não aceita o CSV anexado) e pede o tipo de uso <strong>ISP</strong>, não Data Center.
+          A base dela é atualizada uma vez por mês.
+        </p>
+        <div style="margin-bottom:8px">Bloco: <span id="ip2-bloco" style="font-family:monospace;color:#3fb950"></span></div>
+        <div style="margin-bottom:12px;word-break:break-all">Link: <span id="ip2-url" style="font-family:monospace;color:#58a6ff"></span></div>
+        <div class="row g-2">
+          <div class="col-7">
+            <label class="form-label" style="font-size:.76rem;color:rgba(88,166,255,.5)">E-mail de contato (Reply-To)</label>
+            <input id="ip2-email" type="email" class="form-control" style="font-size:.85rem">
+          </div>
+          <div class="col-5">
+            <label class="form-label" style="font-size:.76rem;color:rgba(88,166,255,.5)">ASN de origem</label>
+            <input id="ip2-asn" type="text" class="form-control" placeholder="272418" style="font-size:.85rem">
+          </div>
+          <div class="col-12">
+            <label class="form-label" style="font-size:.76rem;color:rgba(88,166,255,.5)">Organização / provedor</label>
+            <input id="ip2-org" type="text" class="form-control" style="font-size:.85rem">
+          </div>
+          <div class="col-12">
+            <label class="form-label" style="font-size:.76rem;color:rgba(88,166,255,.5)">Observação (opcional, em inglês)</label>
+            <textarea id="ip2-obs" class="form-control" rows="2" style="font-size:.82rem"
+              placeholder="Ex.: IP2Location currently shows Amsterdam, NL for this block."></textarea>
+          </div>
+        </div>
+        <div id="ip2-feedback" style="margin-top:12px;font-size:.8rem"></div>
+        <div class="d-flex justify-content-end gap-2 mt-3">
+          <button class="btn btn-sm btn-outline-secondary"
+            onclick="document.getElementById('geo-modal-ip2').style.display='none'">Fechar</button>
+          <button id="ip2-enviar" class="btn btn-sm" onclick="geoIp2Enviar()"
+            style="background:rgba(255,140,66,.15);border:1px solid rgba(255,140,66,.4);color:#ff8c42">
+            <i class="fas fa-paper-plane me-1"></i>Enviar</button>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
 <div id="geo-modal-resposta"
   style="display:none;position:fixed;inset:0;z-index:1070;background:rgba(0,0,0,.78);overflow:auto">
   <div style="max-width:680px;margin:50px auto;padding:0 16px 40px">
@@ -420,6 +473,12 @@
               <span>ARIN</span>
               <span class="cor-dest-tag" style="--tc:255,170,0">E-mail</span>
             </label>
+            <label class="cor-dest-label">
+              <input type="checkbox" value="ip2location" checked style="accent-color:#ff8c42">
+              <i class="fas fa-envelope" style="color:#ff8c42;font-size:.72rem"></i>
+              <span>IP2Location</span>
+              <span class="cor-dest-tag" style="--tc:255,140,66">E-mail + link</span>
+            </label>
           </div>
 
           <!-- Campos extras MaxMind ISP/Org -->
@@ -448,6 +507,7 @@
             MaxMind Geo: corrige localização &nbsp;·&nbsp;
             MaxMind ISP/Org: corrige nome do provedor &nbsp;·&nbsp;
             LACNIC/ARIN: e-mail via SMTP &nbsp;·&nbsp;
+            IP2Location: e-mail com o link do geofeed do bloco alocado (pede tipo ISP, não Data Center) &nbsp;·&nbsp;
             Geofeed RFC 8805 gerado sempre
           </div>
         </div>
@@ -1045,6 +1105,8 @@ document.addEventListener('click', e => {
         document.getElementById('geo-modal-correcao').style.display = 'none';
     if (e.target === document.getElementById('geo-modal-resposta'))
         document.getElementById('geo-modal-resposta').style.display = 'none';
+    if (e.target === document.getElementById('geo-modal-ip2'))
+        document.getElementById('geo-modal-ip2').style.display = 'none';
 });
 
 // ── Histórico ──────────────────────────────────────────────────────────────
@@ -1111,6 +1173,93 @@ async function geoConfirmarMaxmind(id, el) {
     }
 }
 
+function ip2ConfirmBadge(reg) {
+    const ip2 = (reg.destinos_email || []).filter(d => d.label === 'IP2Location');
+    if (!ip2.length) return '';
+    if (ip2.every(d => d.recebido)) {
+        const d = ip2[ip2.length - 1];
+        return `<span class="geo-badge-ok" title="${escHtml(d.recebido_assunto || '')}">
+            <i class="fas fa-envelope-open-text me-1"></i>IP2Location recebeu${d.recebido_em ? ' · ' + escHtml(d.recebido_em) : ''}</span>`;
+    }
+    return `<span style="font-size:.68rem;padding:2px 7px;border-radius:10px;
+                background:rgba(255,140,66,.08);border:1px solid rgba(255,140,66,.3);
+                color:#ff8c42;white-space:nowrap;cursor:pointer"
+            title="O sistema também confere sozinho a cada 2 horas"
+            onclick="geoConfirmarIp2(${reg.id}, this)">
+        <i class="fas fa-envelope me-1"></i>Conferir recebimento IP2Location</span>`;
+}
+
+async function geoConfirmarIp2(id, el) {
+    const orig = el.innerHTML;
+    el.innerHTML = '<i class="fas fa-circle-notch fa-spin me-1"></i>Verificando caixa…';
+    el.style.pointerEvents = 'none';
+    try {
+        const r = await fetch(`{% url 'geo_confirmar_ip2location' 0 %}`.replace('/0/', `/${id}/`));
+        const d = await r.json();
+        if (!d.ok) {
+            el.innerHTML = `<i class="fas fa-exclamation-circle me-1"></i>${escHtml(d.erro || 'Erro')}`;
+            el.style.pointerEvents = '';
+            return;
+        }
+        if (d.recebido) {
+            geoCarregarHistorico();
+            uiAlert(d.mensagem + (d.assunto ? `\n\nAssunto: ${d.assunto}` : ''));
+        } else {
+            el.innerHTML = `<i class="fas fa-clock me-1"></i>Ainda sem resposta`;
+            setTimeout(() => { el.innerHTML = orig; el.style.pointerEvents = ''; }, 5000);
+        }
+    } catch(e) {
+        el.innerHTML = orig;
+        el.style.pointerEvents = '';
+    }
+}
+
+function geoIp2Abrir(bloco, empresa) {
+    document.getElementById('ip2-bloco').textContent = bloco;
+    document.getElementById('ip2-url').textContent = geofeedUrlDoBloco(bloco);
+    document.getElementById('ip2-org').value = empresa || '';
+    const em = document.getElementById('ip2-email');
+    if (!em.value) em.value = document.getElementById('cor-email').value || '{{ cfg.smtp_user|default:"" }}';
+    document.getElementById('ip2-feedback').innerHTML = '';
+    document.getElementById('ip2-enviar').disabled = false;
+    document.getElementById('geo-modal-ip2').style.display = '';
+}
+
+async function geoIp2Enviar() {
+    const bloco = document.getElementById('ip2-bloco').textContent;
+    const fb = document.getElementById('ip2-feedback');
+    const btn = document.getElementById('ip2-enviar');
+    const email = document.getElementById('ip2-email').value.trim();
+    if (!email) { uiAlert('Informe o e-mail de contato.'); return; }
+    btn.disabled = true;
+    fb.innerHTML = '<span style="color:#888"><i class="fas fa-circle-notch fa-spin me-1"></i>Enviando…</span>';
+    try {
+        const r = await fetch('{% url "geo_ip2location_enviar" %}', {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json', 'X-CSRFToken': GEO_CSRF},
+            body: JSON.stringify({
+                bloco_rir: bloco, email_contato: email,
+                asn: document.getElementById('ip2-asn').value.trim(),
+                org: document.getElementById('ip2-org').value.trim(),
+                observacao: document.getElementById('ip2-obs').value.trim(),
+            }),
+        });
+        const d = await r.json();
+        if (!d.ok) {
+            fb.innerHTML = `<span style="color:#e06060"><i class="fas fa-exclamation-circle me-1"></i>${escHtml(d.erro || 'Erro')}</span>`;
+            btn.disabled = false;
+            return;
+        }
+        fb.innerHTML = `<span style="color:#3fb950"><i class="fas fa-check-circle me-1"></i>${escHtml(d.mensagem)}
+            O recebimento é conferido sozinho na caixa de e-mail (a cada 2 h) e aparece no Histórico.</span>`
+            + (d.aviso ? `<div style="color:#ffaa00;margin-top:4px"><i class="fas fa-exclamation-triangle me-1"></i>${escHtml(d.aviso)}</div>` : '');
+        geoCarregarHistorico();
+    } catch(e) {
+        fb.innerHTML = `<span style="color:#e06060">${escHtml(e.message)}</span>`;
+        btn.disabled = false;
+    }
+}
+
 function statusRespostaBadge(reg) {
     if (reg.resposta_recebida) {
         return `<span class="geo-badge-ok" style="cursor:pointer" onclick="geoVerRespostaModal(${reg.id})">
@@ -1166,6 +1315,12 @@ async function geoCarregarHistorico() {
                     return `<span style="font-size:.67rem;padding:2px 6px;border-radius:6px;background:${bg};border:1px solid ${bord};color:${cor}">
                         <i class="fas ${icon} me-1"></i>${e.label}${sub}</span>`;
                 }
+                if (e.label === 'IP2Location') {
+                    const ok = !!e.recebido;
+                    const tip = ok ? `Recebido em ${e.recebido_em || ''}: ${e.recebido_assunto || ''}` : 'Aguardando confirmação de recebimento';
+                    return `<span title="${escHtml(tip)}" style="font-size:.67rem;padding:2px 6px;border-radius:6px;background:${ok ? 'rgba(63,185,80,.08)' : 'rgba(255,140,66,.08)'};border:1px solid ${ok ? 'rgba(63,185,80,.25)' : 'rgba(255,140,66,.3)'};color:${ok ? '#3fb950' : '#ff8c42'}">
+                        <i class="fas ${ok ? 'fa-envelope-open-text' : 'fa-envelope'} me-1"></i>IP2Location${ok ? ' ✓' : ''}</span>`;
+                }
                 if (e.tipo === 'email') {
                     return `<span style="font-size:.67rem;padding:2px 6px;border-radius:6px;background:rgba(0,200,100,.07);border:1px solid rgba(0,200,100,.2);color:rgba(88,166,255,.4)">
                         <i class="fas fa-envelope me-1"></i>${e.label}</span>`;
@@ -1192,6 +1347,7 @@ async function geoCarregarHistorico() {
                 </div>
                 <div class="d-flex flex-column gap-1" style="margin-left:auto" id="badges-${reg.id}">
                   ${maxmindConfirmBadge(reg)}
+                  ${ip2ConfirmBadge(reg)}
                   ${statusRespostaBadge(reg)}
                   ${statusAplicacaoBadge(reg)}
                 </div>
@@ -1398,6 +1554,11 @@ function geofeedAtualizarListaBlocos(ordenados) {
               style="border:1px solid rgba(88,166,255,.15);color:rgba(88,166,255,.5);padding:3px 8px">
               <i class="fas fa-external-link-alt"></i>
             </a>
+            <button class="btn btn-sm" onclick="geoIp2Abrir('${escHtml(rir)}', '${escHtml(emp || '')}')"
+              title="Enviar este geofeed à IP2Location (e-mail com o link)"
+              style="border:1px solid rgba(255,140,66,.35);color:#ff8c42;padding:3px 8px;white-space:nowrap">
+              <i class="fas fa-paper-plane me-1"></i>IP2Location
+            </button>
           </div>
         </div>`;
     }).join('');
