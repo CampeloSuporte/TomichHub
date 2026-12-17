@@ -205,47 +205,50 @@ dois blocos (ou blocos de famílias diferentes, IPv4 + IPv6) precisa de um arqui
 
 ---
 
-### IP2Location — envio do geofeed por e-mail e confirmação de recebimento (2026-12-16)
+### IP2Location — só lê geofeed publicado no registro (2026-12-16 / 2026-12-17)
 
-O geofeed certo e ligado ao bloco no Registro.br não garante que a IP2Location o leia (o MaxMind lia,
-a IP2Location seguia mostrando Amsterdã/"ripe.net" para `186.65.76.0/22`). A IP2Location **não tem
-formulário de correção nem API**: o canal é o e-mail `support@ip2location.com`, e ela só aceita
-geofeed **hospedado no domínio do operador** — vai o link, nunca o CSV anexado. A base dela é
-atualizada uma vez por mês.
+O geofeed certo e ligado ao bloco no Registro.br não fazia a IP2Location mudar: ela seguia mostrando
+Amsterdã/"ripe.net" para `186.65.76.0/22`. Ela **não tem formulário de correção nem API**.
 
-**Envio** (`home/geo_ip2location.py`):
-- Botão **IP2Location** em cada linha de *URLs por bloco alocado* → modal com e-mail de contato
-  (Reply-To), ASN, organização e observação → `POST /homeferramentas/geo/ip2location/enviar/`
-  (`geo_ip2location_enviar`, `@admin_required` como o resto do cadastro de blocos).
-- Destino **IP2Location** no modal de correção (`geo_atualizar`, `destinos: ['ip2location']`): acha o
-  bloco alocado que contém o prefixo (`bloco_alocado_de`, pelo `bloco_rir` dos `GeofeedBloco`) e
-  manda o link `/geofeed/bloco/<slug>.csv` dele. O `GeofeedBloco` do prefixo é gravado **antes** do
-  envio, para o link já trazer a linha corrigida.
-- O e-mail (em inglês) traz bloco, ASN, organização, URL do geofeed, o pedido de tipo de uso
-  **ISP (Fixed Line)**, não DCH, e a lista **de cada prefixo do bloco com o local dele**
-  (`186.65.78.0/24 -> Rio de Janeiro, BR-RJ, BR`), seguida do conteúdo RFC 8805 do arquivo. Vai **um
-  e-mail por bloco alocado**, não um por /24: o arquivo é o mesmo, e pedidos repetidos ao suporte
-  tendem a ser tratados como duplicados. Usa o SMTP de Configurações.
-- Cada envio grava um `CorrecaoGeoIP` com o destino `{'label': 'IP2Location', 'message_id': ...,
-  'geofeed_url': ..., 'recebido': False}` no `destinos_email` (só ASCII — banco SQL_ASCII).
+**1ª tentativa (16/12/2026) — e-mail, descartada.** O CRM chegou a enviar o pedido para
+`support@ip2location.com`, com o link do geofeed e cada /24 listado (`CorrecaoGeoIP` nº 20), e a
+confirmação automática via IMAP achou a resposta no mesmo dia. A resposta foi que a IP2Location
+**não trata correção por e-mail** e pede para **não mandar URL nem arquivo** de geofeed:
 
-**Confirmação de recebimento:**
-- `conferir_recebimento` abre a caixa IMAP (mesma conta do SMTP, `readonly`) e procura, desde a data
-  do envio, mensagem com o nosso Message-ID em `In-Reply-To`/`References`, ou vinda de
-  `ip2location.com`/`ip2location.io` que cite o prefixo ou o bloco. Achou → `recebido: True`,
-  `recebido_em`, `recebido_assunto`, `recebido_de`, e preenche `resposta_*` da correção.
-- Automático: task `home.tasks.geo_conferir_ip2location` no beat (`crm/celery.py`, minuto 40 a cada
-  2 h), uma conexão IMAP para todas as pendentes dos últimos 30 dias.
-- Manual: selo **Conferir recebimento IP2Location** no Histórico →
-  `GET /homeferramentas/geo/<id>/confirmar-ip2location/`.
-- Se o e-mail de contato não for a conta do SMTP, a resposta vai para outra caixa e a confirmação
-  automática não a enxerga — o envio avisa.
+> We only process geofeed files that are verified in the registry to prevent abuses. [...] your
+> geofeed file must be hosted on your own domain and published in the appropriate registry, as
+> specified in RFC 9632 or RFC 9877. [...] Outdated or incorrect geofeed files will be dropped from
+> processing without notification.
 
-**Primeiro envio real (16/12/2026):** `186.65.76.0/22` (CONECTA ISP, AS272418), de
-`noc@tomich.com.br`, link `https://crm.tomich.com.br/homeferramentas/geo/geofeed/bloco/186.65.76.0_22.csv`
-(o mesmo do atributo `geofeed:` no WHOIS do Registro.br) — `CorrecaoGeoIP` nº 20. Um minuto depois:
-sem devolução e ainda sem resposta da IP2Location; a task acompanha. Antes do envio, o `186.65.78.0/24`
-teve a cidade corrigida de "Realengo" (bairro) para "Rio de Janeiro".
+O envio por e-mail saiu do CRM em 17/12/2026 (endpoint `geo_ip2location_enviar`, destino
+`ip2location` do modal de correção, task `home.tasks.geo_conferir_ip2location` e o agendamento no
+beat). **Não reintroduzir.**
+
+**O que ficou — verificação da publicação** (`home/geo_ip2location.py::verificar_publicacao`):
+botão **IP2Location** em cada linha de *URLs por bloco alocado* → modal com um checklist ao vivo
+(`GET /homeferramentas/geo/ip2location/verificar/?bloco=<bloco>`, `geo_ip2location_verificar`,
+`@admin_required`):
+
+| Item | Como confere | Bloqueia? |
+|------|--------------|-----------|
+| WHOIS LACNIC (RFC 9632) | `whois.lacnic.net:43`, atributo `geofeed:` do inetnum | sim, se faltar |
+| RDAP (RFC 9877) | `rdap.lacnic.net/rdap/ip/<ip>` (redireciona ao Registro.br), link `rel: geofeed`, `type: application/geofeed+csv` | sim, se faltar |
+| Domínio próprio / HTTPS | host da URL fora de GitHub, Google Docs, pastebin, Dropbox; `https://` | sim |
+| Arquivo abre de fora | GET com certificado validado, HTTP 200 | sim |
+| Prefixos dentro do bloco | toda linha contida no bloco alocado | sim |
+| País e região | país ISO-2, região ISO 3166-2 (`BR-BA`) | sim |
+| Cidade vazia, URL diferente da do CRM, WHOIS≠RDAP, inetnum≠bloco | — | só aviso |
+
+O `geofeed1` em `rdapConformance` é opcional pela RFC 9877 (seção 3), e o Registro.br não o declara —
+não é checado.
+
+Resultado em 17/12/2026: `186.65.76.0/22` (CONECTA ISP) **pronto** em todos os itens — WHOIS e RDAP
+apontam para `https://crm.tomich.com.br/homeferramentas/geo/geofeed/bloco/186.65.76.0_22.csv`. Não
+há nada a enviar: resta esperar a atualização mensal da IP2Location. `187.84.124.0/22` (FLAY NET) e
+`2804:57b0::/32` (JMA) ainda **sem geofeed** no registro.
+
+A conferência de recebimento por IMAP (`conferir_recebimento`, selo no Histórico) continua só para o
+registro antigo nº 20.
 
 **Cidade sem acento:** o CSV continua saindo sem acento (`_sem_acentos`), porque foi o formato que o
 validador do Registro.br aceitou em 31/08/2026. Bairro no campo City (ex.: "Realengo") deve virar a
@@ -265,8 +268,8 @@ cidade ("Rio de Janeiro") direto no cadastro do bloco.
 | `/homeferramentas/geo/<id>/resposta/` | GET | ✅ | Resposta IMAP do RIR |
 | `/homeferramentas/geo/<id>/aplicacao/` | GET | ✅ | Re-verifica se a correção foi aplicada |
 | `/homeferramentas/geo/<id>/confirmar-maxmind/` | GET | ✅ | Confirma e-mail MaxMind via IMAP |
-| `/homeferramentas/geo/<id>/confirmar-ip2location/` | GET | ✅ | Procura na caixa IMAP o retorno da IP2Location |
-| `/homeferramentas/geo/ip2location/enviar/` | POST | ✅ admin | Envia à IP2Location o link do geofeed de um bloco alocado |
+| `/homeferramentas/geo/<id>/confirmar-ip2location/` | GET | ✅ | Procura na caixa IMAP o retorno da IP2Location (só o envio antigo nº 20) |
+| `/homeferramentas/geo/ip2location/verificar/?bloco=` | GET | ✅ admin | Confere se o geofeed do bloco está publicado no WHOIS/RDAP como a IP2Location exige |
 | `/homeferramentas/geo/geofeed.csv` | GET | 🌐 público | Todos os blocos ativos — só para conferência interna, não cadastrar em RIR |
 | `/homeferramentas/geo/geofeed/<empresa_slug>.csv` | GET | 🌐 público | Só os blocos daquela empresa — serve quando a empresa tem um único bloco alocado |
 | `/homeferramentas/geo/geofeed/bloco/<bloco_slug>.csv` | GET | 🌐 público | Só o bloco alocado e seus sub-blocos — **URL a cadastrar no Registro.br** |

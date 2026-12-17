@@ -130,12 +130,6 @@ app.conf.beat_schedule = {
         'task': 'monitoramento.tasks.sincronizar_vinculos_zabbix',
         'schedule': crontab(hour=5, minute=20),
     },
-    # Geofeed enviado à IP2Location: procura na caixa IMAP o retorno do
-    # suporte e marca "recebido" no histórico da Geolocalização de IP.
-    'geo-conferir-ip2location': {
-        'task': 'home.tasks.geo_conferir_ip2location',
-        'schedule': crontab(minute=40, hour='*/2'),
-    },
 }
 
 app.conf.timezone = 'America/Sao_Paulo'
