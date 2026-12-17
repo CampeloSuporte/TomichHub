@@ -1,16 +1,19 @@
-"""Geofeed → IP2Location: envio por e-mail e conferência do recebimento.
+"""Geofeed → IP2Location: verificação da publicação no registro (RFC 9632 / RFC 9877).
 
-A IP2Location não tem formulário de correção nem API: o canal é o e-mail
-support@ip2location.com, e ela só aceita geofeed **hospedado** (o link do
-arquivo, nunca o CSV anexado). Ela também pode achar o geofeed sozinha pelo
-atributo `geofeed:` do WHOIS, mas não há garantia de que leia o do Registro.br
-— por isso o envio direto.
+A IP2Location **não aceita correção por e-mail** nem link de geofeed enviado a ela
+(resposta do suporte em 16/12/2026). Ela só processa geofeed que o sistema dela
+descobre sozinho no registro do bloco:
 
-Cada envio vira um `CorrecaoGeoIP` com um destino `IP2Location` no
-`destinos_email`, guardando o Message-ID do e-mail. A conferência procura na
-caixa IMAP (a mesma conta do SMTP) uma resposta que cite esse Message-ID
-(In-Reply-To/References) ou que venha de ip2location.com — o auto-reply do
-helpdesk ou a resposta de um analista contam como "recebido".
+- RFC 9632: atributo `geofeed:` no objeto inetnum do WHOIS (LACNIC);
+- RFC 9877: link `rel: geofeed`, `type: application/geofeed+csv` no RDAP;
+
+com o arquivo hospedado no domínio do próprio operador (não GitHub, Google Docs,
+pastebin...). Geofeed desatualizado ou com erro é descartado sem aviso.
+
+Por isso o CRM não envia nada: `verificar_publicacao` confere, ao vivo, cada um
+desses requisitos para um bloco alocado. A conferência de recebimento no fim do
+arquivo ficou só para o envio antigo por e-mail que está no histórico
+(CorrecaoGeoIP nº 20, respondido em 16/12/2026).
 
 O JSON de `destinos_email` vai só em ASCII (crm_db é SQL_ASCII).
 """
@@ -21,12 +24,9 @@ import unicodedata
 
 logger = logging.getLogger(__name__)
 
-IP2LOCATION_EMAIL = 'support@ip2location.com'
 IP2LOCATION_LABEL = 'IP2Location'
 # remetentes aceitos como resposta mesmo sem In-Reply-To (helpdesk muda o domínio)
 IP2LOCATION_DOMINIOS = ('ip2location.com', 'ip2location.io')
-# depois disso a conferência automática desiste (o envio continua no histórico)
-DIAS_CONFERENCIA = 30
 
 
 def _ascii(texto, limite=300):
@@ -34,156 +34,151 @@ def _ascii(texto, limite=300):
     return texto.encode('ascii', 'ignore').decode('ascii')[:limite]
 
 
-def bloco_alocado_de(prefixo):
-    """Bloco alocado no RIR (GeofeedBloco.bloco_rir) que contém `prefixo`.
+WHOIS_LACNIC = 'whois.lacnic.net'
+RDAP_LACNIC = 'https://rdap.lacnic.net/rdap/ip/'
+# hospedagem que a IP2Location recusa (o arquivo tem de estar no domínio do operador)
+HOSPEDAGEM_RECUSADA = ('github.com', 'githubusercontent.com', 'docs.google.com', 'drive.google.com',
+                       'pastebin.com', 'dropbox.com')
+_RE_REGIAO = re.compile(r'^[A-Z]{2}-[A-Z0-9]{1,3}$')
 
-    O geofeed por bloco (/geofeed/bloco/<slug>.csv) é a URL cadastrada no
-    Registro.br — é ela que vai para a IP2Location, não um arquivo de 1 linha.
+
+def _whois(consulta, servidor=WHOIS_LACNIC, timeout=15):
+    import socket
+    with socket.create_connection((servidor, 43), timeout=timeout) as sock:
+        sock.sendall(f'{consulta}\r\n'.encode())
+        partes = []
+        while True:
+            dado = sock.recv(65536)
+            if not dado:
+                break
+            partes.append(dado)
+    return b''.join(partes).decode('utf-8', errors='replace')
+
+
+def _item(nome, ok, detalhe):
+    """ok: True = atende, False = impede a IP2Location de ler, None = só aviso."""
+    return {'item': nome, 'ok': ok, 'detalhe': detalhe}
+
+
+def verificar_publicacao(bloco_rir, url_esperada=''):
+    """Confere, ao vivo, se a IP2Location consegue descobrir e aceitar o geofeed do bloco.
+
+    Devolve {'pronto': bool, 'url': <URL publicada>, 'itens': [...]}. `pronto` só é True se
+    nenhum item for False (avisos não bloqueiam).
     """
-    from clientes.models import GeofeedBloco
-    try:
-        rede = ipaddress.ip_network(prefixo.strip(), strict=False)
-    except ValueError:
-        return prefixo.strip()
-    candidatos = []
-    for b in GeofeedBloco.objects.exclude(bloco_rir=''):
-        try:
-            rir = ipaddress.ip_network(b.bloco_rir.strip(), strict=False)
-        except ValueError:
-            continue
-        if rir.version == rede.version and rede.subnet_of(rir):
-            candidatos.append(rir)
-    if candidatos:
-        # o mais específico, caso haja blocos aninhados
-        return str(max(candidatos, key=lambda r: r.prefixlen))
-    return str(rede)
+    import requests
 
-
-def linhas_do_bloco(bloco_rir):
-    """GeofeedBloco ativos contidos no bloco alocado, como linhas do CSV publicado."""
-    from clientes.models import GeofeedBloco
-    from home.views import _geo_regiao_iso, _sem_acentos
     rede = ipaddress.ip_network(bloco_rir, strict=False)
-    linhas, empresa = [], ''
-    for b in GeofeedBloco.objects.filter(ativo=True).order_by('prefixo'):
+    ip = str(rede.network_address)
+    itens, urls = [], {}
+
+    # 1) WHOIS (RFC 9632)
+    try:
+        texto = _whois(ip)
+        inetnum = re.search(r'^inetnum:\s*(\S+)', texto, re.M | re.I)
+        geofeed = re.search(r'^geofeed:\s*(\S+)', texto, re.M | re.I)
+        if inetnum and inetnum.group(1) != str(rede):
+            itens.append(_item('Bloco no WHOIS', None,
+                               f'O inetnum que cobre {ip} é {inetnum.group(1)}, não {rede}.'))
+        if geofeed:
+            urls['whois'] = geofeed.group(1)
+            itens.append(_item('WHOIS LACNIC (RFC 9632)', True, f'geofeed: {geofeed.group(1)}'))
+        else:
+            itens.append(_item('WHOIS LACNIC (RFC 9632)', False,
+                               'Sem atributo geofeed: no inetnum. Cadastre a URL no Registro.br '
+                               '(Numeração → bloco → Configurar Geofeed).'))
+    except Exception as e:
+        itens.append(_item('WHOIS LACNIC (RFC 9632)', None, f'Não consegui consultar: {e}'))
+
+    # 2) RDAP (RFC 9877)
+    try:
+        r = requests.get(RDAP_LACNIC + ip, timeout=15, headers={'Accept': 'application/rdap+json'})
+        r.raise_for_status()
+        links = [l for l in r.json().get('links', []) if l.get('rel') == 'geofeed']
+        if links:
+            l = links[0]
+            urls['rdap'] = l.get('href', '')
+            tipo_ok = l.get('type') == 'application/geofeed+csv'
+            itens.append(_item('RDAP (RFC 9877)', True if tipo_ok else None,
+                               f"link rel=geofeed → {l.get('href')}"
+                               + ('' if tipo_ok else
+                                  f" (type {l.get('type')!r}, esperado application/geofeed+csv)")))
+        else:
+            itens.append(_item('RDAP (RFC 9877)', False, 'A resposta RDAP não tem link rel=geofeed.'))
+    except Exception as e:
+        itens.append(_item('RDAP (RFC 9877)', None, f'Não consegui consultar: {e}'))
+
+    url = urls.get('whois') or urls.get('rdap') or ''
+    if urls.get('whois') and urls.get('rdap') and urls['whois'] != urls['rdap']:
+        itens.append(_item('Mesma URL no WHOIS e no RDAP', None,
+                           f"WHOIS: {urls['whois']} · RDAP: {urls['rdap']}"))
+    if url_esperada and url and url != url_esperada:
+        itens.append(_item('URL do CRM', None,
+                           f'O registro aponta para {url}; a URL do CRM para este bloco é {url_esperada}.'))
+
+    if not url:
+        itens.append(_item('Arquivo', False, 'Nenhuma URL de geofeed publicada no registro.'))
+        return {'pronto': False, 'url': '', 'itens': itens}
+
+    # 3) Hospedagem
+    from urllib.parse import urlparse
+    host = (urlparse(url).hostname or '').lower()
+    if not url.lower().startswith('https://'):
+        itens.append(_item('HTTPS', False, 'A URL do geofeed precisa ser https://.'))
+    if any(host == h or host.endswith('.' + h) for h in HOSPEDAGEM_RECUSADA):
+        itens.append(_item('Domínio próprio', False,
+                           f'{host} é hospedagem de terceiros, que a IP2Location recusa.'))
+    else:
+        itens.append(_item('Domínio próprio', True, host))
+
+    # 4) Arquivo
+    try:
+        r = requests.get(url, timeout=20, headers={'User-Agent': 'geofeed-check'})
+        if r.status_code != 200:
+            itens.append(_item('Arquivo abre de fora', False, f'HTTP {r.status_code}'))
+        else:
+            itens.append(_item('Arquivo abre de fora', True,
+                               f"HTTP 200, certificado válido, {r.headers.get('Content-Type', '?')}"))
+            itens += _validar_conteudo(r.text, rede)
+    except requests.exceptions.SSLError as e:
+        itens.append(_item('Arquivo abre de fora', False, f'Certificado TLS inválido: {e}'))
+    except Exception as e:
+        itens.append(_item('Arquivo abre de fora', False, str(e)))
+
+    return {'pronto': not any(i['ok'] is False for i in itens), 'url': url, 'itens': itens}
+
+
+def _validar_conteudo(texto, rede):
+    """Linhas RFC 8805: prefixo dentro do bloco, país ISO-2, região ISO 3166-2, cidade."""
+    linhas, fora, regiao_ruim, sem_cidade = 0, [], [], []
+    for bruta in texto.splitlines():
+        linha = bruta.strip()
+        if not linha or linha.startswith('#'):
+            continue
+        linhas += 1
+        pref, pais, reg, cid = (c.strip() for c in (linha.split(',') + ['', '', ''])[:4])
         try:
-            atual = ipaddress.ip_network(b.prefixo.strip(), strict=False)
+            p = ipaddress.ip_network(pref, strict=False)
+            if p.version != rede.version or not p.subnet_of(rede):
+                fora.append(pref)
         except ValueError:
-            continue
-        if atual.version != rede.version or not atual.subnet_of(rede):
-            continue
-        cidade = _sem_acentos(b.cidade or '').replace(',', ' ').strip()
-        linhas.append(f'{b.prefixo},{b.pais},{_geo_regiao_iso(b.pais, b.regiao)},{cidade},{b.postal_code}')
-        empresa = empresa or b.empresa
-    return linhas, empresa
-
-
-def montar_email(bloco_rir, url, linhas, org='', asn='', contato='', nome='', observacao=''):
-    assunto = f'Geofeed / geolocation correction request: {bloco_rir}'
-    corpo = [
-        'Hello IP2Location team,',
-        '',
-        'We are the network operator of the IP block below and would like to ask you',
-        'to update its geolocation data using our self-published geofeed (RFC 8805).',
-        '',
-        f'  IP block:        {bloco_rir}',
-    ]
-    if asn:
-        corpo.append(f'  Origin ASN:      AS{str(asn).upper().removeprefix("AS")}')
-    if org:
-        corpo.append(f'  Organization:    {org}')
-    corpo += [
-        f'  Geofeed URL:     {url}',
-        '  Usage type:      ISP (Fixed Line ISP) - residential/business broadband,',
-        '                   not a data center / hosting (DCH) network.',
-        '',
-        'The geofeed is hosted on our own domain and is also referenced in the',
-        'WHOIS of the block (geofeed: attribute at Registro.br / LACNIC).',
-    ]
-    if linhas:
-        corpo += ['', 'Please update EACH prefix below to the location listed:', '']
-        for l in linhas:
-            pref, pais, reg, cid = (l.split(',') + ['', '', '', ''])[:4]
-            local = ', '.join(x for x in (cid, reg, pais) if x)
-            corpo.append(f'  {pref:<20} -> {local}')
-        corpo += ['', 'Geofeed content (RFC 8805):', '']
-        corpo += [f'  {l}' for l in linhas]
-    if observacao:
-        corpo += ['', observacao]
-    corpo += [
-        '',
-        'Please confirm the receipt of this request.',
-        '',
-        'Thank you,',
-        nome,
-    ]
-    if contato:
-        corpo.append(f'Contact: {contato}')
-    return assunto, '\n'.join(corpo)
-
-
-def enviar_email(cfg, assunto, corpo, reply_to=''):
-    """Envia para support@ip2location.com; devolve o Message-ID gerado."""
-    import smtplib
-    from email.mime.text import MIMEText
-    from email.utils import formatdate, make_msgid
-
-    if not cfg.smtp_host or not cfg.smtp_user:
-        raise RuntimeError('SMTP nao configurado')
-    remetente = cfg.smtp_from or cfg.smtp_user
-    dominio = (cfg.smtp_user.split('@')[-1] if '@' in cfg.smtp_user else None)
-    msg = MIMEText(corpo, 'plain', 'utf-8')
-    msg['Subject'] = assunto
-    msg['From'] = remetente
-    msg['To'] = IP2LOCATION_EMAIL
-    msg['Date'] = formatdate(localtime=True)
-    msg['Message-ID'] = make_msgid(domain=dominio)
-    if reply_to:
-        msg['Reply-To'] = reply_to
-    with smtplib.SMTP(cfg.smtp_host, cfg.smtp_port, timeout=30) as server:
-        server.ehlo()
-        if cfg.smtp_use_tls:
-            server.starttls()
-        server.login(cfg.smtp_user, cfg.smtp_pass)
-        server.sendmail(cfg.smtp_user, [IP2LOCATION_EMAIL], msg.as_string())
-    return msg['Message-ID']
-
-
-def destino_log(url, message_id, reply_to):
-    """Entrada do destinos_email (ASCII) de um envio à IP2Location."""
-    return {
-        'tipo': 'email', 'label': IP2LOCATION_LABEL, 'email': IP2LOCATION_EMAIL,
-        'info': 'Aguardando confirmacao de recebimento',
-        'geofeed_url': _ascii(url, 500), 'message_id': _ascii(message_id, 300),
-        'reply_to': _ascii(reply_to, 200),
-        'recebido': False,
-    }
-
-
-def enviar_bloco(cfg, bloco_rir, url, user, email_contato, org='', asn='', observacao=''):
-    """Envia o geofeed do bloco alocado e grava o CorrecaoGeoIP do histórico."""
-    from clientes.models import CorrecaoGeoIP, GeofeedBloco
-    linhas, empresa = linhas_do_bloco(bloco_rir)
+            fora.append(pref or '(vazio)')
+        if not re.fullmatch(r'[A-Z]{2}', pais) or (reg and not _RE_REGIAO.match(reg)):
+            regiao_ruim.append(pref)
+        if not cid:
+            sem_cidade.append(pref)
     if not linhas:
-        raise ValueError(f'Nenhum bloco ativo do Geofeed dentro de {bloco_rir}')
-    nome = (user.get_full_name() or user.username) if user else ''
-    assunto, corpo = montar_email(bloco_rir, url, linhas, org=org or empresa, asn=asn,
-                                  contato=email_contato, nome=nome, observacao=observacao)
-    message_id = enviar_email(cfg, assunto, corpo, reply_to=email_contato)
-    primeiro = GeofeedBloco.objects.filter(ativo=True, prefixo=linhas[0].split(',')[0]).first()
-    correcao = CorrecaoGeoIP.objects.create(
-        prefixo=bloco_rir,
-        pais=primeiro.pais if primeiro else '',
-        regiao=primeiro.regiao if primeiro else '',
-        cidade=primeiro.cidade if primeiro else '',
-        org=org or empresa,
-        destinos_email=[
-            {'tipo': 'geofeed', 'label': 'RFC 8805 Geofeed'},
-            destino_log(url, message_id, email_contato),
-        ],
-        solicitante=user,
-    )
-    return correcao, message_id
+        return [_item('Conteúdo', False, 'O arquivo não tem nenhuma linha de prefixo.')]
+    itens = [
+        _item('Prefixos dentro do bloco', not fora,
+              f'{linhas} linha(s), todas dentro de {rede}' if not fora
+              else 'Fora do bloco: ' + ', '.join(fora[:5])),
+        _item('País e região (ISO 3166)', not regiao_ruim,
+              'OK' if not regiao_ruim else 'Formato inválido em: ' + ', '.join(regiao_ruim[:5])),
+    ]
+    if sem_cidade:
+        itens.append(_item('Cidade', None, 'Sem cidade em: ' + ', '.join(sem_cidade[:5])))
+    return itens
 
 
 # ── Conferência do recebimento ───────────────────────────────────────────────
@@ -311,17 +306,3 @@ def conferir_recebimento(correcao, cfg, mail=None):
                 mail.logout()
             except Exception:
                 pass
-
-
-def correcoes_aguardando():
-    """CorrecaoGeoIP recentes com envio à IP2Location ainda sem confirmação."""
-    from datetime import timedelta
-    from django.utils import timezone
-    from clientes.models import CorrecaoGeoIP
-    limite = timezone.now() - timedelta(days=DIAS_CONFERENCIA)
-    out = []
-    for c in CorrecaoGeoIP.objects.filter(data_envio__gte=limite).order_by('data_envio'):
-        if any(d.get('label') == IP2LOCATION_LABEL and not d.get('recebido')
-               for d in (c.destinos_email or [])):
-            out.append(c)
-    return out

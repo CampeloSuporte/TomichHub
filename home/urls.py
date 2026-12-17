@@ -32,7 +32,7 @@ urlpatterns = [
     path('ferramentas/geo/<int:correcao_id>/aplicacao/', views.geo_verificar_aplicacao, name='geo_verificar_aplicacao'),
     path('ferramentas/geo/<int:correcao_id>/confirmar-maxmind/', views.geo_confirmar_maxmind, name='geo_confirmar_maxmind'),
     path('ferramentas/geo/<int:correcao_id>/confirmar-ip2location/', views.geo_confirmar_ip2location, name='geo_confirmar_ip2location'),
-    path('ferramentas/geo/ip2location/enviar/', views.geo_ip2location_enviar, name='geo_ip2location_enviar'),
+    path('ferramentas/geo/ip2location/verificar/', views.geo_ip2location_verificar, name='geo_ip2location_verificar'),
     # Arquivo público Geofeed RFC 8805 (sem login — referenciado no WHOIS/Registro.br)
     path('ferramentas/geo/geofeed.csv', views.geo_geofeed_csv, name='geo_geofeed_csv'),
     # Geofeed por bloco alocado (é esta URL que o Registro.br aceita — só o bloco e sub-blocos dele)

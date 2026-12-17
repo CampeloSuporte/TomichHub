@@ -5,6 +5,19 @@ Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.0.0/).
 
 ---
 
+## [Não publicado] — 2026-12-17 (Geolocalização: IP2Location só lê geofeed do registro)
+
+### Alterado
+
+- **IP2Location: o envio por e-mail virou verificação da publicação.** A IP2Location respondeu ao
+  pedido de 16/12 que não trata correção por e-mail e não quer link nem arquivo de geofeed: ela só
+  processa o geofeed que descobre sozinha no registro do bloco (atributo `geofeed:` no WHOIS, RFC
+  9632, ou link no RDAP, RFC 9877), hospedado no domínio do provedor. O botão **IP2Location** de
+  cada bloco alocado agora abre um checklist ao vivo: WHOIS da LACNIC, RDAP, domínio próprio/HTTPS,
+  arquivo abrindo de fora com certificado válido, prefixos dentro do bloco e país/região ISO. Saíram
+  o envio por e-mail, o destino IP2Location do modal de correção e a conferência a cada 2 horas no
+  Celery. O `186.65.76.0/22` passou em todos os itens. Ver `docs/GEOLOCALIZACAO_IP.md`.
+
 ## [Não publicado] — 2026-12-16 (Geolocalização: envio do geofeed à IP2Location)
 
 ### Adicionado

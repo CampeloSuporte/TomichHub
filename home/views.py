@@ -1586,7 +1586,6 @@ def geo_atualizar(request):
                     erros.append({'label': RIR_DESTINOS[k]['label'], 'erro': f'SMTP: {e}'})
 
     # ── Publica/atualiza o bloco no Geofeed público ───────────────────────────
-    # (antes da IP2Location: o link enviado a ela já precisa trazer esta linha)
     from clientes.models import CorrecaoGeoIP, GeofeedBloco
     GeofeedBloco.objects.update_or_create(
         prefixo=prefixo,
@@ -1595,28 +1594,6 @@ def geo_atualizar(request):
             'ativo': True, 'criado_por': request.user,
         },
     )
-
-    # ── IP2Location: e-mail com o link do geofeed do bloco alocado ────────────
-    if 'ip2location' in destinos_sel:
-        from django.urls import reverse
-        from home import geo_ip2location as g_ip2
-        try:
-            bloco_rir = g_ip2.bloco_alocado_de(prefixo)
-            url_feed = request.build_absolute_uri(
-                reverse('geo_geofeed_csv_bloco', args=[_geo_prefixo_slug(bloco_rir)]))
-            linhas, empresa = g_ip2.linhas_do_bloco(bloco_rir)
-            assunto, corpo_ip2 = g_ip2.montar_email(
-                bloco_rir, url_feed, linhas, org=org or empresa, asn=body.get('asn', ''),
-                contato=email_contato,
-                nome=request.user.get_full_name() or request.user.username)
-            mid = g_ip2.enviar_email(cfg, assunto, corpo_ip2, reply_to=email_contato)
-            enviados.append({'label': g_ip2.IP2LOCATION_LABEL, 'tipo': 'email',
-                             'email': g_ip2.IP2LOCATION_EMAIL,
-                             'info': f'Link do geofeed de {bloco_rir}',
-                             'dest_log': g_ip2.destino_log(url_feed, mid, email_contato)})
-        except Exception as e:
-            erros.append({'label': 'IP2Location', 'email': 'support@ip2location.com',
-                          'erro': str(e)})
 
     # ── Portais para acesso direto ────────────────────────────────────────────
     portais = [
@@ -2396,57 +2373,31 @@ def geo_confirmar_maxmind(request, correcao_id):
         return JsonResponse({'ok': False, 'erro': f'Erro: {e}'}, status=500)
 
 
-# ── IP2Location: envio do geofeed por e-mail + confirmação de recebimento ────
+# ── IP2Location: verificação da publicação do geofeed (RFC 9632 / 9877) ──────
 
 @login_required(login_url='login')
 @admin_required
-@require_http_methods(['POST'])
-def geo_ip2location_enviar(request):
-    """Envia à IP2Location (support@ip2location.com) o link do geofeed de um bloco alocado.
+def geo_ip2location_verificar(request):
+    """Confere ao vivo se a IP2Location consegue descobrir e aceitar o geofeed de um bloco alocado.
 
-    Body: {"bloco_rir": "186.65.76.0/22", "email_contato": "...", "asn": "272418",
-           "org": "...", "observacao": "..."}. Grava um CorrecaoGeoIP no histórico,
-    que a tarefa geo_conferir_ip2location acompanha até a IP2Location responder.
+    A IP2Location não aceita pedido por e-mail: só lê o geofeed publicado no registro do bloco
+    (atributo geofeed: no WHOIS, link rel=geofeed no RDAP). GET ?bloco=186.65.76.0/22.
     """
     import ipaddress
     from django.urls import reverse
-    from clientes.models import ConfiguracaoSistema
     from home import geo_ip2location as g_ip2
 
     try:
-        body = json.loads(request.body or b'{}')
-    except ValueError:
-        return JsonResponse({'ok': False, 'erro': 'JSON invalido'}, status=400)
-    try:
-        bloco_rir = str(ipaddress.ip_network((body.get('bloco_rir') or '').strip(), strict=False))
+        bloco_rir = str(ipaddress.ip_network((request.GET.get('bloco') or '').strip(), strict=False))
     except ValueError:
         return JsonResponse({'ok': False, 'erro': 'Bloco invalido'}, status=400)
-    email_contato = (body.get('email_contato') or '').strip()
-    if not email_contato or '@' not in email_contato:
-        return JsonResponse({'ok': False, 'erro': 'Informe o e-mail de contato'}, status=400)
-    asn = _re.sub(r'[^0-9]', '', str(body.get('asn') or ''))
-
-    cfg = ConfiguracaoSistema.get()
-    url_feed = request.build_absolute_uri(
+    url_crm = request.build_absolute_uri(
         reverse('geo_geofeed_csv_bloco', args=[_geo_prefixo_slug(bloco_rir)]))
     try:
-        correcao, _mid = g_ip2.enviar_bloco(
-            cfg, bloco_rir, url_feed, request.user, email_contato,
-            org=(body.get('org') or '').strip(), asn=asn,
-            observacao=(body.get('observacao') or '').strip()[:1000])
-    except ValueError as e:
-        return JsonResponse({'ok': False, 'erro': str(e)}, status=400)
+        res = g_ip2.verificar_publicacao(bloco_rir, url_esperada=url_crm)
     except Exception as e:
-        return JsonResponse({'ok': False, 'erro': f'Falha no envio: {e}'}, status=502)
-
-    aviso = ''
-    if email_contato.lower() != (cfg.smtp_user or '').lower():
-        aviso = (f'A resposta vai para {email_contato}; a confirmacao automatica so le a caixa '
-                 f'{cfg.smtp_user}.')
-    return JsonResponse({
-        'ok': True, 'correcao_id': correcao.id, 'url': url_feed, 'aviso': aviso,
-        'mensagem': f'Geofeed de {bloco_rir} enviado a {g_ip2.IP2LOCATION_EMAIL}.',
-    })
+        return JsonResponse({'ok': False, 'erro': f'Falha na verificacao: {e}'}, status=502)
+    return JsonResponse({'ok': True, 'bloco': bloco_rir, 'url_crm': url_crm, **res})
 
 
 @login_required(login_url='login')
@@ -2475,7 +2426,7 @@ def geo_confirmar_ip2location(request, correcao_id):
         })
     return JsonResponse({
         'ok': True, 'recebido': False,
-        'mensagem': 'Nenhuma resposta da IP2Location na caixa ainda. O sistema confere sozinho a cada 2 horas.',
+        'mensagem': 'Nenhuma resposta da IP2Location na caixa ainda.',
     })
 
 
