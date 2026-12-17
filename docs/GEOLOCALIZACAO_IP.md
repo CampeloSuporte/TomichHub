@@ -250,6 +250,25 @@ há nada a enviar: resta esperar a atualização mensal da IP2Location. `187.84.
 A conferência de recebimento por IMAP (`conferir_recebimento`, selo no Histórico) continua só para o
 registro antigo nº 20.
 
+**O que a IP2Location mostra hoje × o geofeed (17/12/2026).** A verificação consulta a API pública
+`https://api.ip2location.io/?ip=<ip>` (sem chave: 1.000 consultas/dia; cache de 30 min por IP em
+`consultar_ip2location`) no 1º IP útil de cada prefixo do arquivo e compara país, estado (UF:
+`BR-BA` ≡ "Bahia") e cidade sem acento. Aparece como tabela no modal e como o item **IP2Location
+já usa o geofeed** — só aviso, nunca bloqueia, porque a base dela é mensal.
+
+Na mesma data, para `186.65.76.0/22`: `.76`, `.77` e `.78` → Amsterdam, Noord-Holland, NL; `.79` →
+Rio de Janeiro, BR (estado certo, cidade não) — o geofeed ainda não foi aplicado.
+
+**Rascunho de e-mail.** O modal também gera (`montar_email_status`) uma resposta em inglês ao ticket
+da IP2Location: diz que não é pedido de inclusão manual, que os passos 1 (RFC 8805) e 2 (WHOIS/RDAP)
+estão cumpridos, mostra a tabela geofeed × base atual e pede a confirmação de que o processamento
+automático descobriu e validou o feed e em qual atualização mensal entra. O CRM **não envia**: o texto
+vai para copiar e responder no mesmo fio do e-mail.
+
+**IP2Location como 7ª fonte.** Entrou em `geo_consulta_buscar` (consulta de consenso) e em
+`geo_verificar_aplicacao` ("Verificar aplicação" do Histórico). Esta última passou a comparar a cidade
+sem acento — "Cansanção" no registro não batia com "Cansancao" das fontes.
+
 **Cidade sem acento:** o CSV continua saindo sem acento (`_sem_acentos`), porque foi o formato que o
 validador do Registro.br aceitou em 31/08/2026. Bairro no campo City (ex.: "Realengo") deve virar a
 cidade ("Rio de Janeiro") direto no cadastro do bloco.
@@ -259,7 +278,7 @@ cidade ("Rio de Janeiro") direto no cadastro do bloco.
 | Endpoint | Método | Login | Descrição |
 |----------|--------|-------|-----------|
 | `/homeferramentas/geo/` | GET | ✅ | Página principal |
-| `/homeferramentas/geo/buscar/` | GET | ✅ | Consulta 6 fontes (ip-api, ipinfo, MaxMind/RIPE, DB-IP, ipwhois, LACNIC RDAP) |
+| `/homeferramentas/geo/buscar/` | GET | ✅ | Consulta 7 fontes (ip-api, ipinfo, MaxMind/RIPE, DB-IP, ipwhois, LACNIC RDAP, IP2Location) |
 | `/homeferramentas/geo/atualizar/` | POST | ✅ | Gera CSV de 1 linha, envia correção (MaxMind/RIRs), grava `CorrecaoGeoIP` + `GeofeedBloco` |
 | `/homeferramentas/geo/historico/` | GET | ✅ | Últimos 50 `CorrecaoGeoIP` |
 | `/homeferramentas/geo/blocos/` | GET | ✅ | Lista `GeofeedBloco` |
@@ -269,7 +288,7 @@ cidade ("Rio de Janeiro") direto no cadastro do bloco.
 | `/homeferramentas/geo/<id>/aplicacao/` | GET | ✅ | Re-verifica se a correção foi aplicada |
 | `/homeferramentas/geo/<id>/confirmar-maxmind/` | GET | ✅ | Confirma e-mail MaxMind via IMAP |
 | `/homeferramentas/geo/<id>/confirmar-ip2location/` | GET | ✅ | Procura na caixa IMAP o retorno da IP2Location (só o envio antigo nº 20) |
-| `/homeferramentas/geo/ip2location/verificar/?bloco=` | GET | ✅ admin | Confere se o geofeed do bloco está publicado no WHOIS/RDAP como a IP2Location exige |
+| `/homeferramentas/geo/ip2location/verificar/?bloco=` | GET | ✅ admin | Confere se o geofeed do bloco está publicado no WHOIS/RDAP como a IP2Location exige, compara cada prefixo com o que ela mostra hoje e gera o rascunho de e-mail |
 | `/homeferramentas/geo/geofeed.csv` | GET | 🌐 público | Todos os blocos ativos — só para conferência interna, não cadastrar em RIR |
 | `/homeferramentas/geo/geofeed/<empresa_slug>.csv` | GET | 🌐 público | Só os blocos daquela empresa — serve quando a empresa tem um único bloco alocado |
 | `/homeferramentas/geo/geofeed/bloco/<bloco_slug>.csv` | GET | 🌐 público | Só o bloco alocado e seus sub-blocos — **URL a cadastrar no Registro.br** |

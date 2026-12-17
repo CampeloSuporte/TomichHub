@@ -1153,7 +1153,7 @@ def geo_consulta(request):
 @ferramenta_instancia_required('geoip')
 def geo_consulta_buscar(request):
     """
-    Consulta um IP/prefixo em 6 bancos de geolocalização em paralelo
+    Consulta um IP/prefixo em 7 bancos de geolocalização em paralelo
     e retorna consenso + divergências como JSON.
     """
     import ipaddress
@@ -1287,6 +1287,19 @@ def geo_consulta_buscar(request):
         except Exception as e:
             return norm('ipwhois.app', ok=False, erro=str(e))
 
+    # ── Fonte 7: IP2Location (API pública, sem chave: 1.000/dia) ────────────
+    def query_ip2location():
+        from home.geo_ip2location import consultar_ip2location
+        try:
+            d = consultar_ip2location(ip, timeout=TIMEOUT)
+            return norm('IP2Location',
+                pais=d['pais'], pais_code=d['pais'], regiao=d['regiao'], cidade=d['cidade'],
+                lat=d.get('lat'), lon=d.get('lon'), isp=d.get('as', ''),
+                as_info=(f"AS{d['asn']} {d['as']}" if d.get('asn') else d.get('as', '')),
+            )
+        except Exception as e:
+            return norm('IP2Location', ok=False, erro=str(e))
+
     # ── Fonte 6: LACNIC RDAP ─────────────────────────────────────────────────
     def query_lacnic_rdap():
         try:
@@ -1324,8 +1337,8 @@ def geo_consulta_buscar(request):
     # ── Executa em paralelo ──────────────────────────────────────────────────
     resultados = []
     fontes_fn  = [query_ipapi, query_ipinfo, query_maxmind_ripe,
-                  query_dbip,  query_ipwhois, query_lacnic_rdap]
-    with ThreadPoolExecutor(max_workers=6) as ex:
+                  query_dbip,  query_ipwhois, query_lacnic_rdap, query_ip2location]
+    with ThreadPoolExecutor(max_workers=7) as ex:
         futures = {ex.submit(fn): fn.__name__ for fn in fontes_fn}
         for fut in as_completed(futures, timeout=18):
             try:
@@ -2092,7 +2105,8 @@ def geo_verificar_aplicacao(request, correcao_id):
 
     def checa(fonte, pais_code, cidade):
         pais_ok   = (pais_code or '').upper()   == pais_esperado   if pais_esperado   else True
-        cidade_ok = (cidade    or '').lower()   == cidade_esperada if cidade_esperada else True
+        cidade_ok = (_sem_acentos(cidade or '').lower() == _sem_acentos(cidade_esperada)
+                     if cidade_esperada else True)
         return pais_ok and cidade_ok
 
     resultados = []
@@ -2178,8 +2192,19 @@ def geo_verificar_aplicacao(request, correcao_id):
         except Exception:
             return {'fonte': 'LACNIC RDAP', 'ok': False}
 
-    with ThreadPoolExecutor(max_workers=6) as ex:
-        futs = [ex.submit(f) for f in [q_ipapi, q_ipinfo, q_maxmind, q_dbip, q_ipwhois, q_lacnic]]
+    def q_ip2location():
+        from home.geo_ip2location import consultar_ip2location
+        try:
+            d = consultar_ip2location(ip, timeout=TIMEOUT)
+            return {'fonte': 'IP2Location', 'ok': True,
+                    'pais_code': d['pais'], 'cidade': d['cidade'],
+                    'aplicado': checa('IP2Location', d['pais'], d['cidade'])}
+        except Exception:
+            return {'fonte': 'IP2Location', 'ok': False}
+
+    with ThreadPoolExecutor(max_workers=7) as ex:
+        futs = [ex.submit(f) for f in [q_ipapi, q_ipinfo, q_maxmind, q_dbip, q_ipwhois, q_lacnic,
+                                       q_ip2location]]
         for fut in as_completed(futs, timeout=18):
             try:
                 resultados.append(fut.result())
@@ -2397,7 +2422,17 @@ def geo_ip2location_verificar(request):
         res = g_ip2.verificar_publicacao(bloco_rir, url_esperada=url_crm)
     except Exception as e:
         return JsonResponse({'ok': False, 'erro': f'Falha na verificacao: {e}'}, status=502)
-    return JsonResponse({'ok': True, 'bloco': bloco_rir, 'url_crm': url_crm, **res})
+
+    # rascunho de resposta ao ticket da IP2Location (o CRM não envia: ela não trata correção
+    # por e-mail; serve para pedir a confirmação de que o feed foi descoberto)
+    atual = next((c['atual'] for c in res['comparacao'] if c.get('atual')), {})
+    assunto, corpo = g_ip2.montar_email_status(
+        bloco_rir, res['url'] or url_crm, res['itens'], res['comparacao'],
+        asn=atual.get('asn', ''), org=atual.get('as', ''),
+        nome=request.user.get_full_name() or request.user.username)
+    return JsonResponse({'ok': True, 'bloco': bloco_rir, 'url_crm': url_crm, **res,
+                         'email': {'para': 'support@ip2location.com', 'assunto': assunto,
+                                   'corpo': corpo}})
 
 
 @login_required(login_url='login')
