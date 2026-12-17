@@ -31,6 +31,18 @@ Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.0.0/).
   perder o link. Fica auditado em `AcaoOltPon` (`calibrar_sfp`, migração 0134). Ver
   `docs/olt_provisionamento_parks.md`.
 
+### Adicionado
+
+- **IP2Location: o que ela mostra hoje × o geofeed, e rascunho de e-mail.** A verificação do bloco
+  consulta a IP2Location (API pública, cache de 30 min) num IP de cada prefixo do geofeed e mostra
+  lado a lado o local do geofeed e o da base dela, com ✓/✗ por prefixo. Também gera uma resposta em
+  inglês ao ticket: diz que os dois passos pedidos estão cumpridos, mostra a tabela e pede a
+  confirmação de que o feed foi descoberto e de quando entra na base. O CRM não envia esse e-mail:
+  é para copiar. Em 17/12/2026, `186.65.76-78` ainda apareciam em Amsterdã e `186.65.79` no Rio de
+  Janeiro.
+- **IP2Location como 7ª fonte** da consulta de geolocalização e do "Verificar aplicação" do
+  Histórico, que passou a comparar a cidade sem acento.
+
 ## [Não publicado] — 2026-12-16 (Geolocalização: envio do geofeed à IP2Location)
 
 ### Adicionado
